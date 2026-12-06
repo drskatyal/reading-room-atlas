@@ -5,12 +5,15 @@ import { EditorialGuidePanel } from './components/EditorialGuidePanel';
 import { FullScreen3DOverlay } from './components/FullScreen3DView';
 import { KneeSpecimen3D } from './components/KneeSpecimen3D';
 import { LandingHomePage } from './components/LandingHomePage';
+import { MasterclassPlayer } from './components/MasterclassPlayer';
+import { ModuleOverviewPage } from './components/ModuleOverviewPage';
 import { MriReportingGuidePage } from './components/MriReportingGuidePage';
 import { PathologySidebar } from './components/PathologySidebar';
 import { TopModuleBar } from './components/TopModuleBar';
 import { computeKneeKinematics } from './core/coordinates';
 import { buildRoute, parseRoute } from './core/routing';
 import { ALL_JOINT_ATLASES, getJointAtlas } from './data/joints';
+import { getMasterclassDeck, type MasterclassDeck } from './data/masterclassDecks';
 import type {
   AnatomyLandmarkItem,
   AppWorkspaceMode,
@@ -184,6 +187,20 @@ export function App() {
   const [quizIndex, setQuizIndex] = useState(0);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, string>>({});
 
+  // Masterclass deck state
+  const activeDeck = useMemo(() => getMasterclassDeck(jointId), [jointId]);
+  const [masterclassSlideIndex, setMasterclassSlideIndex] = useState<number>(() => {
+    if (initialRoute.mode === 'masterclass' && initialRoute.slideParam) {
+      const d = getMasterclassDeck(initialRoute.jointId);
+      const found = d.slides.findIndex((s) => s.id === initialRoute.slideParam);
+      if (found >= 0) return found;
+    }
+    return 0;
+  });
+  const [mcAutoPlay, setMcAutoPlay] = useState(false);
+  const [mcStartPresent, setMcStartPresent] = useState(false);
+  const [isNarrating, setIsNarrating] = useState(false);
+
   // Fetch per-joint landmarks JSON whenever active joint changes
   useEffect(() => {
     let cancelled = false;
@@ -214,12 +231,14 @@ export function App() {
   useEffect(() => {
     if (workspaceMode === 'landing') {
       document.title = 'ReadingRoom Atlas — 6-Joint 3D & 3T MSK MRI Platform';
+    } else if (workspaceMode === 'module-overview' || workspaceMode === 'masterclass') {
+      document.title = `${activeDeck.titlePrefix}${activeDeck.titleItalic} (${jointDef.shortName}) — ReadingRoom Atlas`;
     } else if (workspaceMode === 'report-guide') {
       document.title = `${jointDef.shortName} MRI Reporting Guide — ReadingRoom Atlas`;
     } else {
       document.title = `${jointDef.name} — ReadingRoom Atlas`;
     }
-  }, [workspaceMode, jointDef.name, jointDef.shortName]);
+  }, [workspaceMode, jointDef.name, jointDef.shortName, activeDeck.titlePrefix, activeDeck.titleItalic]);
 
   const firstPathologyModule = useMemo(
     () => jointDef.modules.find((m) => m.category === 'pathology') ?? jointDef.modules[0],
@@ -245,9 +264,20 @@ export function App() {
     workspaceMode === 'quiz' && quizAnswers[activeQuiz.id] === undefined;
 
   const pushRoute = useCallback(
-    (jId: JointId, mode: AppWorkspaceMode, modId?: string, skipPush = false) => {
+    (
+      jId: JointId,
+      mode: AppWorkspaceMode,
+      modId?: string,
+      skipPush = false,
+      slideId?: string
+    ) => {
       if (skipPush || typeof window === 'undefined') return;
-      const nextUrl = buildRoute(jId, mode, mode === 'pathology' ? modId : undefined);
+      const nextUrl = buildRoute(
+        jId,
+        mode,
+        mode === 'pathology' ? modId : undefined,
+        mode === 'masterclass' ? slideId : undefined
+      );
       const currentUrl = `${window.location.pathname}${window.location.search}`;
       if (currentUrl !== nextUrl) {
         window.history.pushState(null, '', nextUrl);
@@ -401,13 +431,68 @@ export function App() {
     [jointDef.modules, applySubStep]
   );
 
+  const applyMasterclassSlide = useCallback(
+    (deck: MasterclassDeck, nextIdx: number, targetDef: JointAtlasDefinition = jointDef) => {
+      const safeIdx = Math.max(0, Math.min(deck.slides.length - 1, nextIdx));
+      const slide = deck.slides[safeIdx];
+      setMasterclassSlideIndex(safeIdx);
+      enableAllStructures(targetDef);
+
+      if (slide.kind === 'quiz') {
+        applyQuizQuestion(0, targetDef);
+        return;
+      }
+
+      if (slide.kind === 'pathology' && slide.moduleId) {
+        const mod = targetDef.modules.find((m) => m.id === slide.moduleId);
+        if (mod) {
+          applySubStep(mod, slide.subStepIndex ?? 0);
+          setCameraPreset(slide.cameraPreset);
+          setViewMode(slide.viewMode3D);
+          setMriPlane(slide.mriPlane);
+          setMriContrast(slide.mriContrast);
+          if (slide.targetBadge) setTargetBadge(slide.targetBadge);
+          setShowAllLabels(false);
+          return;
+        }
+      }
+
+      setModuleId(slide.moduleId || targetDef.modules[0].id);
+      setSubStepIndex(slide.subStepIndex ?? 0);
+      setViewMode(slide.viewMode3D ?? 'solid');
+      setCameraPreset(slide.cameraPreset ?? 'anterior');
+      setCameraDistanceScale(1.08);
+      setCameraTrigger((t) => t + 1);
+      setMriPlane(slide.mriPlane ?? 'coronal');
+      setMriContrast(slide.mriContrast ?? targetDef.mriContrastPresets[0]?.id ?? 'qdess-clinical');
+      setFlexionDeg(slide.flexionDeg ?? targetDef.kinematicConfig.defaultDeg);
+      setPatellaSubluxation(0);
+      const focusStruct = slide.focusStructure ?? Object.keys(targetDef.structuresInfo)[0] ?? 'Femur';
+      setActiveStructure(focusStruct);
+      const lm = findDefaultLandmarkForStructure(targetDef, focusStruct);
+      setTargetRasOverride(lm.targetRas);
+      setTargetBadge(slide.targetBadge ?? lm.label);
+      setShowAllLabels(false);
+      setMriFocusTrigger((t) => t + 1);
+    },
+    [jointDef, enableAllStructures, applyQuizQuestion, applySubStep]
+  );
+
   const switchJointAndMode = useCallback(
     (
       nextJointId: JointId,
       nextMode: AppWorkspaceMode,
-      options?: { moduleId?: string; structureId?: StructureId; skipPush?: boolean }
+      options?: {
+        moduleId?: string;
+        structureId?: StructureId;
+        slideId?: string;
+        autoPlay?: boolean;
+        present?: boolean;
+        skipPush?: boolean;
+      }
     ) => {
       const targetDef = getJointAtlas(nextJointId);
+      const targetDeck = getMasterclassDeck(nextJointId);
       const switchingJoint = nextJointId !== jointId;
 
       setWorkspaceMode(nextMode);
@@ -427,9 +512,30 @@ export function App() {
       }
 
       const resolvedMod = resolveModuleForJoint(targetDef, nextMode, options?.moduleId);
-      pushRoute(nextJointId, nextMode, resolvedMod.id, options?.skipPush);
+      const resolvedSlideIdx = options?.slideId
+        ? Math.max(0, targetDeck.slides.findIndex((s) => s.id === options.slideId))
+        : 0;
+      const resolvedSlideId = targetDeck.slides[resolvedSlideIdx]?.id;
 
-      if (nextMode === 'landing') {
+      pushRoute(
+        nextJointId,
+        nextMode,
+        resolvedMod.id,
+        options?.skipPush,
+        nextMode === 'masterclass' ? resolvedSlideId : undefined
+      );
+
+      if (nextMode === 'landing' || nextMode === 'module-overview') {
+        setIsNarrating(false);
+        setMcAutoPlay(false);
+        setMcStartPresent(false);
+        return;
+      }
+
+      if (nextMode === 'masterclass') {
+        setMcAutoPlay(Boolean(options?.autoPlay));
+        setMcStartPresent(Boolean(options?.present));
+        applyMasterclassSlide(targetDeck, resolvedSlideIdx, targetDef);
         return;
       }
 
@@ -490,9 +596,33 @@ export function App() {
       subStepIndex,
       applySubStep,
       applyQuizQuestion,
+      applyMasterclassSlide,
       quizIndex,
       moduleId,
     ]
+  );
+
+  const handleSelectMasterclassSlide = useCallback(
+    (nextIdx: number) => {
+      applyMasterclassSlide(activeDeck, nextIdx, jointDef);
+      const nextSlide = activeDeck.slides[nextIdx];
+      if (nextSlide) {
+        pushRoute(jointId, 'masterclass', undefined, false, nextSlide.id);
+      }
+    },
+    [activeDeck, jointDef, jointId, applyMasterclassSlide, pushRoute]
+  );
+
+  const handlePrologueHighlight = useCallback(
+    (highlightModId: string, label: string) => {
+      const mod = jointDef.modules.find((m) => m.id === highlightModId);
+      if (mod) {
+        setModuleId(mod.id);
+        setSubStepIndex(0);
+        setTargetBadge(label);
+      }
+    },
+    [jointDef.modules]
   );
 
   const handleWorkspaceModeChange = useCallback(
@@ -505,7 +635,9 @@ export function App() {
   const handleChangeJoint = useCallback(
     (nextJointId: JointId) => {
       const targetMode: AppWorkspaceMode =
-        workspaceMode === 'landing' ? 'anatomy' : workspaceMode;
+        workspaceMode === 'landing' || workspaceMode === 'module-overview'
+          ? 'module-overview'
+          : workspaceMode;
       switchJointAndMode(nextJointId, targetMode);
     },
     [workspaceMode, switchJointAndMode]
@@ -514,7 +646,11 @@ export function App() {
   useEffect(() => {
     const onPopState = () => {
       const r = parseRoute(window.location.pathname, window.location.search);
-      switchJointAndMode(r.jointId, r.mode, { moduleId: r.moduleParam, skipPush: true });
+      switchJointAndMode(r.jointId, r.mode, {
+        moduleId: r.moduleParam,
+        slideId: r.slideParam,
+        skipPush: true,
+      });
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -540,6 +676,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (workspaceMode === 'masterclass') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const key = e.key.toLowerCase();
@@ -549,7 +686,7 @@ export function App() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [workspaceMode]);
 
   const handleViewportStructurePick = useCallback(
     (id: StructureId) => {
@@ -619,24 +756,41 @@ export function App() {
   );
 
   const isLanding = workspaceMode === 'landing';
+  const isModuleOverview = workspaceMode === 'module-overview';
+  const isMasterclass = workspaceMode === 'masterclass';
   const isGuidePage = workspaceMode === 'report-guide';
-  const isWorkstationHidden = isLanding || isGuidePage;
+  const isWorkstationHidden = isLanding || isModuleOverview || isMasterclass || isGuidePage;
   const isFullScreen3D = workspaceMode === 'fullscreen-3d';
   const hasLeftSidebar =
     workspaceMode === 'anatomy' || workspaceMode === 'pathology' || workspaceMode === 'quiz';
   const xrayBones = viewMode === 'joint-interior';
+  const activeMcSlide = activeDeck.slides[masterclassSlideIndex] ?? activeDeck.slides[0];
+  const mcShowMri = isMasterclass && activeMcSlide.kind !== 'prologue' && activeMcSlide.kind !== 'report';
+
+  // Ensure direct deep-links to /learn/<joint>/<slide> hydrate 3D & MRI state immediately
+  const hydratedDeepLinkRef = useRef(false);
+  useEffect(() => {
+    if (hydratedDeepLinkRef.current) return;
+    hydratedDeepLinkRef.current = true;
+    if (initialRoute.mode === 'masterclass') {
+      applyMasterclassSlide(activeDeck, masterclassSlideIndex, jointDef);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   return (
     <div className="atlas-shell">
-      <TopModuleBar
-        activeJoint={jointDef}
-        joints={ALL_JOINT_ATLASES}
-        onChangeJoint={handleChangeJoint}
-        workspaceMode={workspaceMode}
-        onChangeWorkspaceMode={handleWorkspaceModeChange}
-        theme={theme}
-        onToggleTheme={() => setTheme((t) => (t === 'darkroom' ? 'monograph' : 'darkroom'))}
-      />
+      {!isMasterclass && (
+        <TopModuleBar
+          activeJoint={jointDef}
+          joints={ALL_JOINT_ATLASES}
+          onChangeJoint={handleChangeJoint}
+          workspaceMode={workspaceMode}
+          onChangeWorkspaceMode={handleWorkspaceModeChange}
+          theme={theme}
+          onToggleTheme={() => setTheme((t) => (t === 'darkroom' ? 'monograph' : 'darkroom'))}
+        />
+      )}
 
       {isLanding && (
         <main className="atlas-stage-layout full-width">
@@ -649,22 +803,132 @@ export function App() {
         </main>
       )}
 
+      {isModuleOverview && (
+        <main className="atlas-stage-layout full-width">
+          <ModuleOverviewPage
+            jointDef={jointDef}
+            onBackToLibrary={() => switchJointAndMode(jointId, 'landing')}
+            onStartModule={(opts) =>
+              switchJointAndMode(jointId, 'masterclass', {
+                slideId: opts?.slideId,
+                autoPlay: opts?.autoPlay,
+                present: opts?.present,
+              })
+            }
+            onOpenWorkstation={() => switchJointAndMode(jointId, 'anatomy')}
+          />
+        </main>
+      )}
+
+      {isMasterclass && (
+        <MasterclassPlayer
+          jointDef={jointDef}
+          deck={activeDeck}
+          slideIndex={masterclassSlideIndex}
+          onSelectSlide={handleSelectMasterclassSlide}
+          onExitToOverview={() => switchJointAndMode(jointId, 'module-overview')}
+          onOpenClassicWorkstation={() => switchJointAndMode(jointId, 'report-guide')}
+          autoPlayOnMount={mcAutoPlay}
+          startPresentOnMount={mcStartPresent}
+          showAllLabels={showAllLabels}
+          onToggleAllLabels={() => setShowAllLabels((v) => !v)}
+          isNarrating={isNarrating}
+          onNarratingChange={setIsNarrating}
+          enabledStructures={enabledStructures}
+          layerMode={layerMode}
+          onChangeLayerMode={setLayerMode}
+          onToggleStructure={handleToggleStructure}
+          onToggleLayerGroup={(grp) => handleToggleLayerGroup(grp)}
+          onEnableAllStructures={() => enableAllStructures(jointDef)}
+          quizQuestions={jointDef.quizQuestions}
+          quizIndex={quizIndex}
+          quizAnswers={quizAnswers}
+          onSelectQuizQuestion={(idx) => applyQuizQuestion(idx, jointDef)}
+          onAnswerQuiz={handleAnswerQuizOption}
+          onResetQuiz={() => setQuizAnswers({})}
+          onPrologueHighlightChange={handlePrologueHighlight}
+        >
+          <div className={`viewports-split mc-viewports-split ${!mcShowMri ? 'single-3d-fill' : ''}`}>
+            <KneeSpecimen3D
+              jointDef={jointDef}
+              landmarks={landmarks}
+              moduleId={effectiveModuleId}
+              subStepId={effectiveSubStepId}
+              meniscalTearMorphology={effectiveTearMorphology}
+              targetRasOverride={targetRasOverride}
+              targetBadge={targetBadge}
+              viewMode={viewMode}
+              onChangeViewMode={setViewMode}
+              visibility={BASE_VISIBILITY}
+              enabledStructures={enabledStructures}
+              paused={activeMcSlide.kind === 'report'}
+              cameraPreset={cameraPreset}
+              cameraDistanceScale={cameraDistanceScale}
+              cameraTrigger={cameraTrigger}
+              onSelectCameraPreset={(preset) => {
+                setCameraPreset(preset);
+                setCameraDistanceScale(1.05);
+                setCameraTrigger((t) => t + 1);
+              }}
+              activeStructure={activeStructure}
+              onSelectStructure={handleViewportStructurePick}
+              flexionDeg={flexionDeg}
+              kinematics={kinematics}
+              showAllLabels={showAllLabels}
+              onToggleAllLabels={() => setShowAllLabels((v) => !v)}
+              showSlicePlane={showSlicePlane}
+              onToggleSlicePlane={() => setShowSlicePlane((v) => !v)}
+              mriSliceRas={mriSliceRas}
+              mriPlane={mriPlane}
+              theme={theme}
+              hideLabels={activeMcSlide.kind === 'prologue' || (activeMcSlide.kind === 'quiz' && quizHideTarget)}
+              autoOrbit={activeMcSlide.kind === 'prologue' || isNarrating}
+              compactChrome
+              onQuizStructureClick={handleQuizLocateClick}
+            />
+
+            {mcShowMri && (
+              <div className="mri-pane-slot">
+                <ClinicalStackMriViewer
+                  jointDef={jointDef}
+                  planeMode={mriPlane}
+                  contrastPreset={mriContrast}
+                  activeStructure={activeStructure}
+                  enabledStructures={enabledStructures}
+                  showAllLabels={showAllLabels}
+                  onToggleAllLabels={() => setShowAllLabels((v) => !v)}
+                  isPathologyMode={activeMcSlide.kind === 'pathology'}
+                  targetBadge={targetBadge}
+                  hideLabels={activeMcSlide.kind === 'quiz' && quizHideTarget}
+                  focusTrigger={mriFocusTrigger}
+                  hidden={false}
+                  isNarrating={isNarrating}
+                  compactChrome
+                  onSelectStructure={handleViewportStructurePick}
+                />
+              </div>
+            )}
+          </div>
+        </MasterclassPlayer>
+      )}
+
       {isGuidePage && (
         <main className="atlas-stage-layout full-width">
           <MriReportingGuidePage jointDef={jointDef} onJumpToModule={handleJumpFromGuide} />
         </main>
       )}
 
-      {/* Persistent Zero-Lag WebGL Stage (stays mounted cleanly behind Landing/Guide pages) */}
-      <main
-        className={`atlas-stage-layout workstation-persistent ${
-          workspaceMode === 'pathology'
-            ? 'with-pathology-sidebar'
-            : hasLeftSidebar
-              ? 'with-left-sidebar'
-              : 'full-width'
-        } ${isWorkstationHidden ? 'is-hidden' : ''}`}
-      >
+      {/* Persistent Zero-Lag WebGL Stage (classic workstation routes) */}
+      {!isMasterclass && (
+        <main
+          className={`atlas-stage-layout workstation-persistent ${
+            workspaceMode === 'pathology'
+              ? 'with-pathology-sidebar'
+              : hasLeftSidebar
+                ? 'with-left-sidebar'
+                : 'full-width'
+          } ${isWorkstationHidden ? 'is-hidden' : ''}`}
+        >
         {workspaceMode === 'anatomy' && (
           <AnatomySidebar
             jointDef={jointDef}
@@ -801,6 +1065,7 @@ export function App() {
           )}
         </div>
       </main>
+      )}
     </div>
   );
 }

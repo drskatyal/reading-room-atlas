@@ -37,6 +37,10 @@ function parseModeSlug(slug: string | undefined): AppWorkspaceMode {
 
 export function modeToSlug(mode: Exclude<AppWorkspaceMode, 'landing'>): string {
   switch (mode) {
+    case 'module-overview':
+      return 'overview';
+    case 'masterclass':
+      return 'learn';
     case 'fullscreen-3d':
       return '3d';
     case 'pathology':
@@ -54,7 +58,7 @@ export function modeToSlug(mode: Exclude<AppWorkspaceMode, 'landing'>): string {
 export function parseRoute(
   pathname: string,
   search = ''
-): { jointId: JointId; mode: AppWorkspaceMode; moduleParam?: string } {
+): { jointId: JointId; mode: AppWorkspaceMode; moduleParam?: string; slideParam?: string } {
   const clean = pathname.toLowerCase().replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(search);
   const rawMod = params.get('module');
@@ -69,7 +73,27 @@ export function parseRoute(
     return { jointId: 'ankle', mode: 'landing' };
   }
 
-  const [first, second] = parts;
+  const [first, second, third] = parts;
+
+  // Editorial module overview: /modules/<joint>
+  if (first === 'modules' && second && isJointId(second)) {
+    return {
+      jointId: second,
+      mode: 'module-overview',
+      moduleParam,
+    };
+  }
+
+  // Editorial narrated slide-deck player: /learn/<joint> or /learn/<joint>/<slideId>
+  if (first === 'learn' && second && isJointId(second)) {
+    return {
+      jointId: second,
+      mode: 'masterclass',
+      moduleParam,
+      slideParam: third,
+    };
+  }
+
   if (isJointId(first)) {
     return {
       jointId: first,
@@ -103,9 +127,16 @@ export function parseRoute(
 export function buildRoute(
   jointId: JointId,
   mode: AppWorkspaceMode,
-  moduleId?: string
+  moduleId?: string,
+  slideId?: string
 ): string {
   if (mode === 'landing') return '/';
+  if (mode === 'module-overview') return `/modules/${jointId}`;
+  if (mode === 'masterclass') {
+    return slideId && slideId.trim().length > 0
+      ? `/learn/${jointId}/${encodeURIComponent(slideId.trim())}`
+      : `/learn/${jointId}`;
+  }
   const base = `/${jointId}/${modeToSlug(mode)}`;
   if (moduleId && moduleId.trim().length > 0) {
     return `${base}?module=${encodeURIComponent(moduleId.trim())}`;

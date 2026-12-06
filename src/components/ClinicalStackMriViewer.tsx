@@ -48,6 +48,8 @@ interface ClinicalStackMriViewerProps {
   focusTrigger?: number;
   hidden?: boolean;
   onSelectStructure: (id: StructureId) => void;
+  isNarrating?: boolean;
+  compactChrome?: boolean;
 }
 
 type MouseTool = 'scroll' | 'wl' | 'pan';
@@ -182,6 +184,8 @@ export function ClinicalStackMriViewer({
   focusTrigger = 0,
   hidden = false,
   onSelectStructure,
+  isNarrating = false,
+  compactChrome = false,
 }: ClinicalStackMriViewerProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -674,32 +678,67 @@ export function ClinicalStackMriViewer({
     ? `${activeSeq.plane.slice(0, 3).toUpperCase()} · ${activeSeq.weighting}`
     : 'MRI';
 
+  // Gentle cine sweep (±2 slices around target slice) during narrated playback
+  const sweepBaseRef = useRef<number | null>(null);
+  const sweepDirRef = useRef<number>(1);
+  useEffect(() => {
+    if (!isNarrating || hidden || !activeSeq || activeSeq.slices < 6) {
+      sweepBaseRef.current = null;
+      return;
+    }
+    sweepBaseRef.current = sliceIndex;
+    sweepDirRef.current = 1;
+    const timer = window.setInterval(() => {
+      const base = sweepBaseRef.current ?? Math.floor(activeSeq.slices / 2);
+      const lo = Math.max(0, base - 2);
+      const hi = Math.min(activeSeq.slices - 1, base + 2);
+      setSliceIndex((prev) => {
+        let next = prev + sweepDirRef.current;
+        if (next > hi) {
+          sweepDirRef.current = -1;
+          next = Math.max(lo, hi - 1);
+        } else if (next < lo) {
+          sweepDirRef.current = 1;
+          next = Math.min(hi, lo + 1);
+        }
+        return next;
+      });
+    }, 1450);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNarrating, hidden, activeSeq?.id, focusTrigger]);
+
   return (
-    <section className="stage-pane" aria-label={`Clinical ${jointDef.shortName} MRI Sequences`}>
-      <header className="pane-header">
-        <div className="pane-title-group">
-          <span className="pane-title">Clinical MRI</span>
-          {activeSeq && (
-            <span className="pane-badge">
-              {activeSeq.label} · {activeSeq.sliceThicknessMm}mm
-            </span>
-          )}
-        </div>
-        <div className="pane-actions">
-          {!hideLabels && (
-            <button
-              type="button"
-              className={`chip-btn ${showAllLabels ? 'active' : ''}`}
-              aria-pressed={showAllLabels}
-              onClick={onToggleAllLabels}
-              title="Toggle anatomical labels across 3D & MRI slices"
-            >
-              <Tag size={12} />
-              <span>{showAllLabels ? 'Labels On' : 'Labels'}</span>
-            </button>
-          )}
-        </div>
-      </header>
+    <section
+      className={`stage-pane ${compactChrome ? 'is-compact-chrome' : ''}`}
+      aria-label={`Clinical ${jointDef.shortName} MRI Sequences`}
+    >
+      {!compactChrome && (
+        <header className="pane-header">
+          <div className="pane-title-group">
+            <span className="pane-title">Clinical MRI</span>
+            {activeSeq && (
+              <span className="pane-badge">
+                {activeSeq.label} · {activeSeq.sliceThicknessMm}mm
+              </span>
+            )}
+          </div>
+          <div className="pane-actions">
+            {!hideLabels && (
+              <button
+                type="button"
+                className={`chip-btn ${showAllLabels ? 'active' : ''}`}
+                aria-pressed={showAllLabels}
+                onClick={onToggleAllLabels}
+                title="Toggle anatomical labels across 3D & MRI slices"
+              >
+                <Tag size={12} />
+                <span>{showAllLabels ? 'Labels On' : 'Labels'}</span>
+              </button>
+            )}
+          </div>
+        </header>
+      )}
 
       {/* Multi-Sequence Switcher Strip (FlowRad-style series selector, zero patient data) */}
       {manifest && manifest.sequences.length > 0 && (

@@ -75,6 +75,8 @@ interface KneeSpecimen3DProps {
   isFullScreenPage?: boolean;
   onToggleFullScreenPage?: () => void;
   onQuizStructureClick?: (id: StructureId) => void;
+  autoOrbit?: boolean;
+  compactChrome?: boolean;
 }
 
 function computeSurfaceAnchorLocal(geom: THREE.BufferGeometry): THREE.Vector3 {
@@ -208,6 +210,8 @@ export function KneeSpecimen3D({
   isFullScreenPage = false,
   onToggleFullScreenPage,
   onQuizStructureClick,
+  autoOrbit = false,
+  compactChrome = false,
 }: KneeSpecimen3DProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const layersRef = useRef<HTMLDivElement | null>(null);
@@ -268,6 +272,7 @@ export function KneeSpecimen3D({
     mriPlane,
     hideLabels,
     landmarks,
+    autoOrbit,
   });
   stateRef.current = {
     jointDef,
@@ -287,6 +292,7 @@ export function KneeSpecimen3D({
     mriPlane,
     hideLabels,
     landmarks,
+    autoOrbit,
   };
 
   const callbacksRef = useRef({ onSelectStructure, onQuizStructureClick });
@@ -887,7 +893,9 @@ export function KneeSpecimen3D({
       const dt = Math.min(clock.getDelta(), 0.5);
       const elapsedSec = clock.elapsedTime;
       const animatingCamera = Boolean(refs.animTargetPos && refs.animTargetLook);
-      if (activeFrames <= 0 && !animatingCamera) return;
+      controls.autoRotate = Boolean(s.autoOrbit && !animatingCamera);
+      controls.autoRotateSpeed = 0.85;
+      if (activeFrames <= 0 && !animatingCamera && !s.autoOrbit) return;
       activeFrames = Math.max(0, activeFrames - 1);
 
       // 1. Update smooth frame-rate-independent camera fly-to animation
@@ -1304,9 +1312,13 @@ export function KneeSpecimen3D({
   }, [paused, isFullScreenPage]);
 
   return (
-    <section className="stage-pane" aria-label={`Interactive 3D ${jointDef.shortName.toLowerCase()} specimen`}>
+    <section
+      className={`stage-pane ${compactChrome ? 'is-compact-chrome' : ''}`}
+      aria-label={`Interactive 3D ${jointDef.shortName.toLowerCase()} specimen`}
+    >
       {/* Simplified Header: Specimen View Segmented Pill + Layers Popover */}
-      <header className="pane-header">
+      {!compactChrome && (
+        <header className="pane-header">
         <div className="pane-title-group">
           <span className="pane-title">3D {jointDef.shortName} Specimen</span>
           <span className="pane-badge">{landmarks?.laterality ?? 'Right'} · {jointDef.mriSpecLabel}</span>
@@ -1422,6 +1434,7 @@ export function KneeSpecimen3D({
           )}
         </div>
       </header>
+      )}
 
       {/* 3D Canvas Viewport */}
       <div className="viewport-body" ref={stageRef}>

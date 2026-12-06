@@ -15,6 +15,7 @@ import {
   pathToMode,
 } from '../../data/anatomyAndReportingData';
 import { ALL_JOINT_ATLASES, ANKLE_ATLAS } from '../../data/joints';
+import { ORDERED_MASTERCLASS_DECKS } from '../../data/masterclassDecks';
 import {
   buildKneeFellowshipReport,
   KNEE_MODULES,
@@ -356,6 +357,41 @@ describe('ReadingRoom Multi-Joint 3T Atlas & Platform Suite', () => {
         const binPath = path.join(PUBLIC_ROOT, seq.file.replace(/^\//, ''));
         expect(fs.existsSync(binPath), `Missing sequence stack: ${binPath}`).toBe(true);
         expect(fs.statSync(binPath).size, `Sequence stack too small: ${binPath}`).toBeGreaterThan(50_000);
+      }
+    }
+  });
+
+  it('validates narrated Masterclass decks, routes, and studio voiceover MP3s across all 6 joints', () => {
+    expect(ORDERED_MASTERCLASS_DECKS).toHaveLength(6);
+
+    // Editorial overview & slide deck route round-trip
+    expect(parseRoute('/modules/ankle')).toEqual({
+      jointId: 'ankle',
+      mode: 'module-overview',
+      moduleParam: undefined,
+    });
+    expect(parseRoute('/learn/ankle/lateral-cascade')).toEqual({
+      jointId: 'ankle',
+      mode: 'masterclass',
+      moduleParam: undefined,
+      slideParam: 'lateral-cascade',
+    });
+    expect(buildRoute('knee', 'module-overview')).toBe('/modules/knee');
+    expect(buildRoute('ankle', 'masterclass', undefined, 'lateral-cascade')).toBe(
+      '/learn/ankle/lateral-cascade'
+    );
+
+    for (const deck of ORDERED_MASTERCLASS_DECKS) {
+      expect(deck.slides.length).toBeGreaterThanOrEqual(5);
+      for (const slide of deck.slides) {
+        expect(slide.narration.length).toBeGreaterThan(40);
+        expect(slide.audioUrl).toMatch(/^\/audio\/[a-z]+\/slide-\d{2}\.mp3$/);
+        const mp3Path = path.join(PUBLIC_ROOT, slide.audioUrl.replace(/^\//, ''));
+        expect(fs.existsSync(mp3Path), `Missing studio voiceover MP3: ${mp3Path}`).toBe(true);
+        expect(
+          fs.statSync(mp3Path).size,
+          `Voiceover MP3 truncated or empty: ${mp3Path}`
+        ).toBeGreaterThan(15_000);
       }
     }
   });

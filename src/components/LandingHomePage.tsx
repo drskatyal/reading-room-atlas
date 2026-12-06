@@ -1,14 +1,13 @@
 import { useMemo, useState } from 'react';
 import {
-  Activity,
-  ArrowUpRight,
-  BookOpen,
-  ClipboardCheck,
-  GraduationCap,
+  ArrowRight,
+  Headphones,
   Layers2,
-  Maximize2,
+  Play,
   Search,
+  Sparkles,
 } from 'lucide-react';
+import { getMasterclassDeck } from '../data/masterclassDecks';
 import type {
   AppWorkspaceMode,
   JointAtlasDefinition,
@@ -21,309 +20,295 @@ interface LandingHomePageProps {
   onLaunchJointMode: (
     jointId: JointId,
     mode: Exclude<AppWorkspaceMode, 'landing'>,
-    options?: { moduleId?: string; structureId?: StructureId; chapterId?: string }
+    options?: {
+      moduleId?: string;
+      structureId?: StructureId;
+      chapterId?: string;
+      slideId?: string;
+      autoPlay?: boolean;
+    }
   ) => void;
 }
 
-type DirectoryFilterCategory = 'all' | 'pathology' | 'guide' | 'system';
-
-interface DirectoryItem {
+interface QuickIndexItem {
   key: string;
   jointId: JointId;
   jointShort: string;
-  category: Exclude<DirectoryFilterCategory, 'all'>;
-  categoryLabel: string;
+  badge: string;
   title: string;
   subtitle: string;
-  meta: string;
-  launchMode: 'anatomy' | 'pathology' | 'report-guide';
+  launchMode: 'module-overview' | 'pathology' | 'report-guide';
   moduleId?: string;
-  structureId?: StructureId;
   chapterId?: string;
 }
 
 export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePageProps) {
-  const [selectedJointFilter, setSelectedJointFilter] = useState<'all' | JointId>('all');
-  const [selectedCategory, setSelectedCategory] = useState<DirectoryFilterCategory>('all');
   const [query, setQuery] = useState('');
 
-  const totals = useMemo(() => {
-    let structures = 0;
-    let pathologies = 0;
-    let chapters = 0;
-    let quizzes = 0;
+  const quickIndex = useMemo<QuickIndexItem[]>(() => {
+    const items: QuickIndexItem[] = [];
     for (const j of joints) {
-      structures += Object.keys(j.structuresInfo).length;
-      pathologies += j.modules.filter((m) => m.category === 'pathology').length;
-      chapters += j.reportGuide.chapters.length;
-      quizzes += j.quizQuestions.length;
-    }
-    return { structures, pathologies, chapters, quizzes };
-  }, [joints]);
-
-  const directoryItems = useMemo<DirectoryItem[]>(() => {
-    const items: DirectoryItem[] = [];
-    for (const j of joints) {
+      const deck = getMasterclassDeck(j.id);
+      const deckTitle = `${deck.titlePrefix}${deck.titleItalic}`;
       for (const m of j.modules) {
         if (m.category !== 'pathology') continue;
         items.push({
-          key: `${j.id}-mod-${m.id}`,
+          key: `${j.id}-path-${m.id}`,
           jointId: j.id,
-          jointShort: j.shortName,
-          category: 'pathology',
-          categoryLabel: 'Pathology Clinic',
+          jointShort: deckTitle,
+          badge: 'Pathology',
           title: m.title,
           subtitle: m.diagnosticSign,
-          meta: `${m.subSteps.length} steps · ${j.shortName}`,
           launchMode: 'pathology',
           moduleId: m.id,
         });
       }
       for (const ch of j.reportGuide.chapters) {
         items.push({
-          key: `${j.id}-ch-${ch.id}`,
+          key: `${j.id}-guide-${ch.id}`,
           jointId: j.id,
-          jointShort: j.shortName,
-          category: 'guide',
-          categoryLabel: 'Reporting Guide',
+          jointShort: deckTitle,
+          badge: 'Reporting',
           title: `${ch.number}. ${ch.title}`,
           subtitle: ch.lead,
-          meta: `${ch.plates.length} MRI plate${ch.plates.length === 1 ? '' : 's'} · ${j.shortName}`,
           launchMode: 'report-guide',
           chapterId: ch.id,
-        });
-      }
-      for (const grp of j.anatomySystemGroups) {
-        const firstEntry = grp.entries[0];
-        items.push({
-          key: `${j.id}-sys-${grp.id}`,
-          jointId: j.id,
-          jointShort: j.shortName,
-          category: 'system',
-          categoryLabel: '3D System',
-          title: grp.title,
-          subtitle: grp.entries.map((e) => e.label).join(' · '),
-          meta: `${grp.entries.length} structures · ${j.shortName}`,
-          launchMode: 'anatomy',
-          structureId: firstEntry?.structureId,
         });
       }
     }
     return items;
   }, [joints]);
 
-  const filteredItems = useMemo(() => {
+  const filteredQuick = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return directoryItems.filter((item) => {
-      if (selectedJointFilter !== 'all' && item.jointId !== selectedJointFilter) return false;
-      if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
-      if (!q) return true;
-      return (
-        item.title.toLowerCase().includes(q) ||
-        item.subtitle.toLowerCase().includes(q) ||
-        item.jointShort.toLowerCase().includes(q) ||
-        item.categoryLabel.toLowerCase().includes(q)
-      );
-    });
-  }, [directoryItems, selectedJointFilter, selectedCategory, query]);
+    if (!q) return [];
+    return quickIndex
+      .filter(
+        (it) =>
+          it.title.toLowerCase().includes(q) ||
+          it.subtitle.toLowerCase().includes(q) ||
+          it.jointShort.toLowerCase().includes(q) ||
+          it.badge.toLowerCase().includes(q)
+      )
+      .slice(0, 8);
+  }, [quickIndex, query]);
+
+  const scrollToLibrary = () => {
+    document.getElementById('msk-modules-gallery')?.scrollIntoView({ behavior: 'smooth' });
+  };
 
   return (
-    <div className="landing-scroll-page">
-      <div className="landing-container">
-        <header className="landing-hero">
-          <div className="landing-hero-copy">
-            <span className="ra-eyebrow">
-              Musculoskeletal 3D + 3.0T MRI Education Platform
-            </span>
-            <h1 className="landing-hero-title">
-              Six-Joint Interactive 3T MRI &amp; Surgical Anatomy Atlas
+    <div className="mc-landing-page">
+      {/* Subtle architectural grid & ambient radial light */}
+      <div className="mc-landing-grid-bg" aria-hidden="true" />
+
+      <div className="mc-landing-container">
+        {/* Museum Editorial Hero */}
+        <header className="mc-hero">
+          <div className="mc-hero-copy">
+            <span className="mc-eyebrow">MUSCULOSKELETAL 3.0T MRI &amp; 3D ATLAS</span>
+            <h1 className="mc-hero-display">
+              Real 3T MRI <em>meets</em>
+              <br />
+              Interactive 3D Anatomy
             </h1>
-            <p className="landing-hero-lead">
-              Explore voxel-synced 3D dissections alongside 3.0T MRI stacks, structured pathology
-              clinics, reporting monographs, and board-style active recall cases across the
-              major appendicular joints.
+            <p className="mc-hero-lead">
+              Narrated interactive masterclasses pairing real de-identified multi-sequence 3.0T MRI
+              stacks with sculptural 3D dissections, synchronized anatomical pins, and board-style
+              active recall — all six major joints open today.
             </p>
-            <div className="landing-hero-actions">
+
+            <div className="mc-hero-actions">
               <button
                 type="button"
-                className="landing-primary-btn"
-                onClick={() => onLaunchJointMode('ankle', 'pathology')}
+                className="mc-btn-gold"
+                onClick={() => onLaunchJointMode('ankle', 'module-overview')}
               >
-                <Activity size={15} />
-                <span>Launch Flagship Ankle Atlas</span>
-                <ArrowUpRight size={14} />
+                <span>Explore The Mortise</span>
+                <ArrowRight size={15} />
               </button>
+
               <button
                 type="button"
-                className="landing-secondary-btn"
-                onClick={() => onLaunchJointMode('knee', 'anatomy')}
+                className="mc-btn-glass"
+                onClick={() =>
+                  onLaunchJointMode('ankle', 'masterclass', { autoPlay: true })
+                }
               >
-                <Layers2 size={15} />
-                <span>Open OpenMSK 3T Knee</span>
+                <Play size={13} fill="currentColor" />
+                <span>Play Narrated Tour</span>
               </button>
-              <button
-                type="button"
-                className="landing-secondary-btn"
-                onClick={() => onLaunchJointMode('ankle', 'report-guide')}
-              >
-                <BookOpen size={15} />
-                <span>Ankle Reporting Guide</span>
+
+              <button type="button" className="mc-btn-subtle" onClick={scrollToLibrary}>
+                <span>Browse All 6 Modules</span>
               </button>
+            </div>
+
+            <div className="mc-hero-proof" aria-label="Platform capabilities">
+              <span>
+                <strong>6</strong> Open MSK Modules
+              </span>
+              <span className="mc-dot">·</span>
+              <span>
+                <strong>37</strong> Real 3T MRI Sequences
+              </span>
+              <span className="mc-dot">·</span>
+              <span>
+                <strong>Studio</strong> Physician Voiceover
+              </span>
+              <span className="mc-dot">·</span>
+              <span>
+                <strong>Zero</strong> Scanner Wait
+              </span>
             </div>
           </div>
 
-          <div className="landing-kpi-grid" aria-label="Platform scope metrics">
-            <div className="landing-kpi-card">
-              <span className="landing-kpi-val">{joints.length}</span>
-              <span className="landing-kpi-label">Joint Atlases</span>
+          {/* Right Flagship Preview Frame */}
+          <div
+            className="mc-hero-showcase"
+            role="button"
+            tabIndex={0}
+            aria-label="Open flagship module The Mortise"
+            onClick={() => onLaunchJointMode('ankle', 'module-overview')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onLaunchJointMode('ankle', 'module-overview');
+              }
+            }}
+          >
+            <img
+              src={joints[0]?.previewPlateSrc ?? '/guide/ankle/sag-achilles-haglund.png?v=3'}
+              alt="Ankle 3T MRI clinical preview plate"
+              className="mc-hero-showcase-img"
+            />
+            <div className="mc-cover-vignette" />
+            <div className="mc-cover-top-badges">
+              <span className="mc-pill-open">FLAGSHIP · OPEN</span>
+              <span className="mc-pill-audio">
+                <Headphones size={11} />
+                <span>12 Narrated Slides</span>
+              </span>
             </div>
-            <div className="landing-kpi-card">
-              <span className="landing-kpi-val">{totals.structures}</span>
-              <span className="landing-kpi-label">3D Structures</span>
+            <div className="mc-cover-caption">
+              <span className="mc-cover-kicker">MUSCULOSKELETAL · ANKLE</span>
+              <div className="mc-cover-title">
+                The <em>Mortise</em>
+              </div>
+              <span className="mc-cover-sub">
+                Real 6-Sequence 3T Ankle MRI, 3D Dissection &amp; Lateral Instability
+              </span>
             </div>
-            <div className="landing-kpi-card">
-              <span className="landing-kpi-val">{totals.pathologies}</span>
-              <span className="landing-kpi-label">Pathology Clinics</span>
-            </div>
-            <div className="landing-kpi-card">
-              <span className="landing-kpi-val">{totals.chapters}</span>
-              <span className="landing-kpi-label">Guide Chapters</span>
-            </div>
-            <div className="landing-kpi-card">
-              <span className="landing-kpi-val">{totals.quizzes}</span>
-              <span className="landing-kpi-label">Active-Recall Cases</span>
+            <div className="mc-cover-play-badge" aria-hidden="true">
+              <Play size={16} fill="currentColor" />
             </div>
           </div>
         </header>
 
-        <section className="landing-section" aria-labelledby="joints-grid-heading">
-          <div className="landing-section-head">
+        {/* 6 Open-Now Museum Module Gallery */}
+        <section
+          id="msk-modules-gallery"
+          className="mc-gallery-section"
+          aria-labelledby="mc-gallery-heading"
+        >
+          <div className="mc-section-head">
             <div>
-              <h2 id="joints-grid-heading" className="landing-section-title">
-                Interactive 3T Joint Workstations
+              <span className="mc-eyebrow">CURATED MSK LIBRARY</span>
+              <h2 id="mc-gallery-heading" className="mc-section-title">
+                Six Appendicular Modules — <em>All Open Now</em>
               </h2>
-              <p className="landing-section-sub">
-                Select any joint to open synchronized 3D osteology &amp; multiplanar MRI, pathology
-                clinics, systematic reporting guides, or board-style quizzes.
-              </p>
+            </div>
+
+            <div className="mc-search-pill">
+              <Search size={14} />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Jump to pathology or chapter (e.g., ATFL, ACL, SLAP, TFCC)…"
+                aria-label="Search modules, pathologies, and chapters"
+              />
             </div>
           </div>
 
-          <div className="landing-joints-grid">
-            {joints.map((joint) => {
-              const structCount = Object.keys(joint.structuresInfo).length;
-              const pathCount = joint.modules.filter((m) => m.category === 'pathology').length;
-              const guideCount = joint.reportGuide.chapters.length;
-              const isFlagship = Boolean(joint.featuredBadge);
+          {filteredQuick.length > 0 && (
+            <div className="mc-quick-results" aria-label="Quick search results">
+              {filteredQuick.map((item) => (
+                <button
+                  key={item.key}
+                  type="button"
+                  className="mc-quick-item"
+                  onClick={() =>
+                    onLaunchJointMode(item.jointId, item.launchMode, {
+                      moduleId: item.moduleId,
+                      chapterId: item.chapterId,
+                    })
+                  }
+                >
+                  <div className="mc-quick-top">
+                    <span className="mc-quick-badge">{item.badge}</span>
+                    <span className="mc-quick-joint">{item.jointShort}</span>
+                  </div>
+                  <div className="mc-quick-title">{item.title}</div>
+                  <div className="mc-quick-sub">{item.subtitle}</div>
+                </button>
+              ))}
+            </div>
+          )}
 
+          <div className="mc-modules-grid">
+            {joints.map((joint) => {
+              const deck = getMasterclassDeck(joint.id);
+              const deckTitle = `${deck.titlePrefix}${deck.titleItalic}`;
+              const isFlagship = joint.id === 'ankle';
               return (
                 <article
                   key={joint.id}
                   role="link"
                   tabIndex={0}
-                  aria-label={`Open ${joint.name} workstation`}
-                  className={`landing-joint-card ${isFlagship ? 'is-flagship' : ''}`}
-                  onClick={() => onLaunchJointMode(joint.id, 'anatomy')}
+                  aria-label={`Open ${deckTitle} (${joint.shortName}) module`}
+                  className={`mc-module-card ${isFlagship ? 'is-flagship' : ''}`}
+                  onClick={() => onLaunchJointMode(joint.id, 'module-overview')}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      onLaunchJointMode(joint.id, 'anatomy');
+                      onLaunchJointMode(joint.id, 'module-overview');
                     }
                   }}
                 >
-                  <div className="landing-joint-top">
-                    <div className="landing-joint-thumb-wrap">
-                      <img
-                        src={joint.previewPlateSrc}
-                        alt={`${joint.shortName} 3T MRI slice preview`}
-                        className="landing-joint-thumb"
-                        loading="lazy"
-                      />
-                      <span className="landing-joint-scanner">{joint.scannerBadge}</span>
-                    </div>
-
-                    <div className="landing-joint-headinfo">
-                      <div className="landing-joint-badges">
-                        {joint.featuredBadge && (
-                          <span className="landing-badge-flagship">{joint.featuredBadge}</span>
-                        )}
-                        <span className="landing-badge-metric">{structCount} 3D structures</span>
-                        <span className="landing-badge-metric">{pathCount} clinics</span>
-                        <span className="landing-badge-metric">{guideCount} chapters</span>
-                      </div>
-                      <h3 className="landing-joint-title">{joint.name}</h3>
-                      <p className="landing-joint-tagline">{joint.tagline}</p>
+                  <div className="mc-card-media">
+                    <img
+                      src={joint.previewPlateSrc}
+                      alt={`${joint.shortName} 3T MRI clinical plate`}
+                      className="mc-card-img"
+                      loading="lazy"
+                    />
+                    <div className="mc-card-vignette" />
+                    <div className="mc-card-badges">
+                      <span className={`mc-pill-open ${isFlagship ? 'is-gold' : ''}`}>
+                        {isFlagship ? 'FLAGSHIP' : 'OPEN'}
+                      </span>
+                      <span className="mc-pill-audio">
+                        <Headphones size={10} />
+                        <span>Audio</span>
+                      </span>
                     </div>
                   </div>
 
-                  <p className="landing-joint-summary">{joint.heroSummary}</p>
-
-                  <ul className="landing-joint-highlights">
-                    {joint.clinicalHighlights.map((hl) => (
-                      <li key={hl}>{hl}</li>
-                    ))}
-                  </ul>
-
-                  <div
-                    className="landing-joint-actions"
-                    onClick={(e) => e.stopPropagation()}
-                    onKeyDown={(e) => e.stopPropagation()}
-                  >
-                    <button
-                      type="button"
-                      className="landing-mode-btn is-primary"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onLaunchJointMode(joint.id, 'anatomy');
-                      }}
-                    >
-                      <Layers2 size={13} />
-                      <span>Anatomy</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="landing-mode-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onLaunchJointMode(joint.id, 'pathology');
-                      }}
-                    >
-                      <ClipboardCheck size={13} />
-                      <span>Pathologies ({pathCount})</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="landing-mode-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onLaunchJointMode(joint.id, 'report-guide');
-                      }}
-                    >
-                      <BookOpen size={13} />
-                      <span>Report Guide</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="landing-mode-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onLaunchJointMode(joint.id, 'fullscreen-3d');
-                      }}
-                    >
-                      <Maximize2 size={13} />
-                      <span>3D View</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="landing-mode-btn"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onLaunchJointMode(joint.id, 'quiz');
-                      }}
-                    >
-                      <GraduationCap size={13} />
-                      <span>Quiz ({joint.quizQuestions.length})</span>
-                    </button>
+                  <div className="mc-card-body">
+                    <span className="mc-card-kicker">{deck.regionLabel} · 3.0T MRI</span>
+                    <h3 className="mc-card-title">
+                      {deck.titlePrefix}<em>{deck.titleItalic}</em>
+                    </h3>
+                    <p className="mc-card-sub">{deck.subtitle}</p>
+                    <div className="mc-card-footer">
+                      <span>
+                        {deck.slides.length} slides · {deck.sequenceCount} real 3T seq
+                      </span>
+                      <span className="mc-card-enter">
+                        Open <ArrowRight size={13} />
+                      </span>
+                    </div>
                   </div>
                 </article>
               );
@@ -331,101 +316,32 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
           </div>
         </section>
 
-        <section className="landing-section" aria-labelledby="directory-heading">
-          <div className="landing-section-head">
-            <div>
-              <h2 id="directory-heading" className="landing-section-title">
-                All Modules &amp; Pathology Directory
-              </h2>
-              <p className="landing-section-sub">
-                Search or filter {directoryItems.length} pathology clinics, reporting chapters, and
-                3D anatomical systems across all 6 joints.
-              </p>
-            </div>
-            <div className="landing-search-box">
-              <Search size={14} />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search lesions, ligaments, grading systems..."
-                aria-label="Search modules and pathologies"
-              />
-            </div>
+        {/* Quiet Editorial Value Strip */}
+        <section className="mc-pillars" aria-label="Educational design">
+          <div className="mc-pillar">
+            <Headphones size={17} />
+            <h3>Narrated Physician Walkthroughs</h3>
+            <p>
+              Every chapter includes synchronized studio narration, captions, and automated
+              3D/MRI framing so you can learn hands-free or scrub manually at any moment.
+            </p>
           </div>
-
-          <div className="landing-filter-bars">
-            <div className="landing-pill-row" role="group" aria-label="Filter by joint">
-              <button
-                type="button"
-                className={`landing-filter-pill ${selectedJointFilter === 'all' ? 'is-active' : ''}`}
-                onClick={() => setSelectedJointFilter('all')}
-              >
-                All Joints
-              </button>
-              {joints.map((j) => (
-                <button
-                  key={j.id}
-                  type="button"
-                  className={`landing-filter-pill ${selectedJointFilter === j.id ? 'is-active' : ''}`}
-                  onClick={() => setSelectedJointFilter(j.id)}
-                >
-                  {j.shortName}
-                </button>
-              ))}
-            </div>
-
-            <div className="landing-pill-row" role="group" aria-label="Filter by module category">
-              {(
-                [
-                  { id: 'all', label: 'All Modules' },
-                  { id: 'pathology', label: 'Pathology Clinics' },
-                  { id: 'guide', label: 'Reporting Guides' },
-                  { id: 'system', label: '3D Systems' },
-                ] as const
-              ).map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  className={`landing-filter-pill ${selectedCategory === cat.id ? 'is-active' : ''}`}
-                  onClick={() => setSelectedCategory(cat.id)}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
+          <div className="mc-pillar">
+            <Layers2 size={17} />
+            <h3>Real De-Identified 3T Stacks</h3>
+            <p>
+              Scroll genuine multi-sequence clinical 3.0T MRI datasets with live Window/Level,
+              zoom, and synchronized anatomical labels — zero synthetic cartoons, zero PHI.
+            </p>
           </div>
-
-          <div className="landing-directory-grid">
-            {filteredItems.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                className="landing-directory-card"
-                onClick={() =>
-                  onLaunchJointMode(item.jointId, item.launchMode, {
-                    moduleId: item.moduleId,
-                    structureId: item.structureId,
-                    chapterId: item.chapterId,
-                  })
-                }
-              >
-                <div className="landing-dir-head">
-                  <span className={`landing-dir-cat cat-${item.category}`}>
-                    {item.categoryLabel}
-                  </span>
-                  <span className="landing-dir-meta">{item.meta}</span>
-                </div>
-                <strong className="landing-dir-title">{item.title}</strong>
-                <span className="landing-dir-sub">{item.subtitle}</span>
-              </button>
-            ))}
+          <div className="mc-pillar">
+            <Sparkles size={17} />
+            <h3>Built for the Reading Room</h3>
+            <p>
+              From structured dictation checklists to fullscreen lecture mode and board-style
+              active recall cases, every module opens in under a second.
+            </p>
           </div>
-          {filteredItems.length === 0 && (
-            <div className="landing-empty-state">
-              No matching modules found. Try clearing your filter or searching another clinical sign.
-            </div>
-          )}
         </section>
       </div>
     </div>

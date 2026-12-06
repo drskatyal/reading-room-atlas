@@ -21,7 +21,7 @@ interface TopModuleBarProps {
   onToggleTheme: () => void;
 }
 
-const MODE_TABS: Array<{ id: Exclude<AppWorkspaceMode, 'landing'>; label: string }> = [
+const MODE_TABS: Array<{ id: Exclude<AppWorkspaceMode, 'landing' | 'module-overview' | 'masterclass'>; label: string }> = [
   { id: 'anatomy', label: 'Anatomy' },
   { id: 'fullscreen-3d', label: '3D Full Screen' },
   { id: 'pathology', label: 'Pathologies' },
@@ -39,6 +39,7 @@ export function TopModuleBar({
   onToggleTheme,
 }: TopModuleBarProps) {
   const isLanding = workspaceMode === 'landing';
+  const isOverview = workspaceMode === 'module-overview';
 
   return (
     <header className="top-nav-shell">
@@ -48,21 +49,21 @@ export function TopModuleBar({
             type="button"
             className="brand-home-btn"
             onClick={() => onChangeWorkspaceMode('landing')}
-            title="Return to ReadingRoom Atlas overview"
+            title="Return to ReadingRoom Atlas library"
           >
             <h1 className="brand-title">ReadingRoom Atlas</h1>
           </button>
 
-          {!isLanding ? (
+          {!isLanding && !isOverview ? (
             <>
               <button
                 type="button"
                 className="chip-btn topbar-home-pill"
-                onClick={() => onChangeWorkspaceMode('landing')}
-                title="View all 6 joint atlases & modules"
+                onClick={() => onChangeWorkspaceMode('module-overview')}
+                title="Back to module overview & narrated masterclass"
               >
                 <Home size={12} />
-                <span>All Joints</span>
+                <span>Overview</span>
               </button>
               <select
                 className="joint-select"
@@ -78,17 +79,17 @@ export function TopModuleBar({
               </select>
             </>
           ) : (
-            <span className="brand-pill">6-Joint 3T MSK Platform</span>
+            <span className="brand-pill">3T MSK Atlas</span>
           )}
         </div>
 
-        {isLanding ? (
-          <nav className="track-tabs" aria-label="Quick joint atlas launch">
+        {isLanding || isOverview ? (
+          <nav className="track-tabs" aria-label="Joint modules">
             {joints.map((j) => (
               <button
                 key={j.id}
                 type="button"
-                className="track-tab"
+                className={`track-tab ${isOverview && activeJoint.id === j.id ? 'active' : ''}`}
                 onClick={() => onChangeJoint(j.id)}
               >
                 <span>{j.shortName}</span>

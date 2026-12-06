@@ -26,6 +26,10 @@ app.use(
       } else if (filePath.endsWith('.glb')) {
         res.setHeader('Content-Type', 'model/gltf-binary');
         res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+      } else if (filePath.endsWith('.mp3')) {
+        res.setHeader('Content-Type', 'audio/mpeg');
+        res.setHeader('Accept-Ranges', 'bytes');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
       } else if (filePath.endsWith('.json') || filePath.includes(`${path.sep}guide${path.sep}`)) {
         res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
       } else if (filePath.endsWith('.html')) {

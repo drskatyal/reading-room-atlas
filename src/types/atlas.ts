@@ -47,6 +47,8 @@ export type LayerSelectMode = 'multiple' | 'single';
 
 export type AppWorkspaceMode =
   | 'landing'
+  | 'module-overview'
+  | 'masterclass'
   | 'anatomy'
   | 'fullscreen-3d'
   | 'pathology'
