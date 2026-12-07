@@ -65,10 +65,10 @@ export const STUDIO_3D_CATALOG: Studio3DDefinition[] = [
     realCaseTitle: 'Clinical Knee Correlation · Proximal Tibial Plateau & Meniscal MRI',
     audioUrl: '/audio/knee/slide-01.mp3',
     cameras: [
-      { id: 'ap', label: 'AP', pos: [0, 0.4, 5.2], target: [0, 0.2, 0] },
-      { id: 'lat', label: 'Lateral', pos: [-5.2, 0.4, 0.2], target: [0, 0.2, 0] },
-      { id: 'above', label: 'From above', pos: [0, 5.4, 0.4], target: [0, 0.4, 0] },
-      { id: 'oblique', label: '3/4 Oblique', pos: [-3.6, 1.4, 3.8], target: [0, 0.2, 0] },
+      { id: 'ap', label: 'AP', pos: [0, 0.35, 6.8], target: [0, 0.15, 0] },
+      { id: 'lat', label: 'Lateral', pos: [-6.8, 0.35, 0.2], target: [0, 0.15, 0] },
+      { id: 'above', label: 'From above', pos: [0, 6.8, 0.4], target: [0, 0.35, 0] },
+      { id: 'oblique', label: '3/4 Oblique', pos: [-4.6, 1.6, 4.9], target: [0, 0.15, 0] },
     ],
     classification: {
       whyUsed: 'Guides surgical approach, fixation construct (percutaneous screws vs buttress plate vs dual plating), and vascular/soft-tissue urgency across lateral (I–III) vs high-energy medial/bicondylar (IV–VI) tibial plateau fractures.',

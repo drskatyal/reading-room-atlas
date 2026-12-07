@@ -241,14 +241,27 @@ function Studio3DViewport({
           const w = host.clientWidth;
           const h = host.clientHeight;
           const nextPins: ProjectedPin[] = [];
-          for (const p of built.parts) {
+          const hasAccents = built.parts.some((bp) => bp.isPathologyAccent || bp.pinSublabel);
+          const ordered = [...built.parts].sort(
+            (a, b) =>
+              Number(Boolean(b.isPathologyAccent || b.pinSublabel)) -
+              Number(Boolean(a.isPathologyAccent || a.pinSublabel))
+          );
+          for (const p of ordered) {
             if (p.isNeighbor) continue;
-            if (nextPins.length >= 4 && !p.isPathologyAccent && !p.pinSublabel) continue;
+            if (hasAccents && studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) continue;
+            if (nextPins.length >= 4) break;
             tmpWorld.copy(p.pinLocalPos);
             p.group.localToWorld(tmpWorld);
             tmpWorld.project(camera);
             const sx = (tmpWorld.x * 0.5 + 0.5) * w;
-            const sy = (-tmpWorld.y * 0.5 + 0.5) * h;
+            let sy = (-tmpWorld.y * 0.5 + 0.5) * h;
+            // Vertical de-collision so floating 3D pins never overlap
+            for (const existing of nextPins) {
+              if (Math.abs(existing.x - sx) < 170 && Math.abs(existing.y - sy) < 34) {
+                sy = existing.y + (sy >= existing.y ? 36 : -36);
+              }
+            }
             const visible = tmpWorld.z < 1 && sx > 32 && sx < w - 32 && sy > 52 && sy < h - 32;
             nextPins.push({
               id: p.id,
