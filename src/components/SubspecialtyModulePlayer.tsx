@@ -234,8 +234,10 @@ export function SubspecialtyModulePlayer({
         ? 'invert(1) contrast(1.08)'
         : 'none';
 
+  const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+
   return (
-    <div ref={playerRootRef} className="mc-player-root">
+    <div ref={playerRootRef} className="mc-player-shell">
       <audio
         ref={audioRef}
         preload="metadata"
@@ -255,11 +257,11 @@ export function SubspecialtyModulePlayer({
       />
 
       {/* Minimalist Top Bar (≤ 6 controls) */}
-      <header className="mc-player-topbar">
-        <div className="mc-player-topbar-left">
+      <header className="mc-topbar">
+        <div className="mc-topbar-left">
           <button
             type="button"
-            className="mc-player-pill-btn"
+            className="mc-top-btn"
             onClick={onExitToLibrary}
             title="Return to Curriculum Library"
           >
@@ -267,19 +269,19 @@ export function SubspecialtyModulePlayer({
             <span>Library</span>
           </button>
 
-          <div className="mc-player-title-wrap">
+          <div className="mc-top-title">
             <span className="mc-player-system-badge">{systemMeta.shortLabel}</span>
-            <span className="mc-player-title">{fullTitle}</span>
-            <span className="mc-player-counter">
+            <span className="mc-top-deck-name">{fullTitle}</span>
+            <span className="mc-top-counter">
               {String(slideIndex + 1).padStart(2, '0')} / {String(totalSlides).padStart(2, '0')}
             </span>
           </div>
         </div>
 
-        <div className="mc-player-topbar-right">
+        <div className="mc-topbar-right">
           <button
             type="button"
-            className={`mc-player-pill-btn ${isPlaying ? 'is-gold-active' : ''}`}
+            className={`mc-top-btn ${isPlaying ? 'is-gold-active' : ''}`}
             onClick={togglePlayPause}
             title="Play or pause studio voiceover (Space)"
           >
@@ -289,7 +291,7 @@ export function SubspecialtyModulePlayer({
 
           <button
             type="button"
-            className={`mc-player-pill-btn ${gradingDrawerOpen ? 'is-gold-active' : ''}`}
+            className={`mc-top-btn ${gradingDrawerOpen ? 'is-gold-active' : ''}`}
             onClick={() => setGradingDrawerOpen((v) => !v)}
             title="Open First-Principles → Consultant Grading Matrix (G)"
           >
@@ -299,7 +301,7 @@ export function SubspecialtyModulePlayer({
 
           <button
             type="button"
-            className={`mc-player-pill-btn ${slidesDrawerOpen ? 'is-gold-active' : ''}`}
+            className={`mc-top-btn ${slidesDrawerOpen ? 'is-gold-active' : ''}`}
             onClick={() => setSlidesDrawerOpen((v) => !v)}
             title="Open slide outline"
           >
@@ -309,7 +311,7 @@ export function SubspecialtyModulePlayer({
 
           <button
             type="button"
-            className="mc-player-pill-btn"
+            className="mc-top-btn"
             onClick={togglePresentMode}
             title="Toggle Fullscreen Present Mode (F)"
           >
@@ -319,28 +321,30 @@ export function SubspecialtyModulePlayer({
         </div>
       </header>
 
-      {/* Main Split Stage */}
-      <div className="mc-player-main">
+      {/* Main Split Body: Slim 44px Roman Rail + Theatrical Stage */}
+      <div className="mc-body">
         {/* Left Roman-Numeral Navigation Rail */}
-        <nav className="mc-slide-rail" aria-label="Module chapters">
+        <nav className="mc-chapter-rail" aria-label="Module chapters">
           {moduleDef.slides.map((s, idx) => {
             const active = idx === slideIndex;
+            const visited = idx < slideIndex;
             return (
               <button
                 key={s.id}
                 type="button"
-                className={`mc-rail-item ${active ? 'is-active' : ''}`}
+                className={`mc-rail-btn ${active ? 'is-active' : visited ? 'is-visited' : ''}`}
                 onClick={() => onSelectSlide(idx)}
                 title={`${ROMAN[idx] ?? idx + 1}. ${s.title}`}
               >
-                <span className="mc-rail-num">{ROMAN[idx] ?? idx + 1}</span>
+                {ROMAN[idx] ?? idx + 1}
               </button>
             );
           })}
         </nav>
 
-        {/* Dedicated 292px Editorial Column (Zero overlap with right stage) */}
-        <aside className={`mc-teaching-card ${notesCollapsed ? 'is-collapsed' : ''}`}>
+        <div className="mc-stage">
+          {/* Dedicated 292px Editorial Column (Zero overlap with right stage) */}
+          <aside className={`mc-teaching-card ${notesCollapsed ? 'is-collapsed' : ''}`}>
           <div className="mc-teaching-head">
             <div>
               <span className="mc-teaching-kicker">{slide.kicker}</span>
@@ -518,7 +522,7 @@ export function SubspecialtyModulePlayer({
                   <div className="subspec-viewer-tools">
                     <button
                       type="button"
-                      className="mc-player-pill-btn"
+                      className="mc-top-btn"
                       onClick={cycleZoom}
                     >
                       {zoomLevel > 1 ? <ZoomOut size={12} /> : <ZoomIn size={12} />}
@@ -526,7 +530,7 @@ export function SubspecialtyModulePlayer({
                     </button>
                     <button
                       type="button"
-                      className="mc-player-pill-btn"
+                      className="mc-top-btn"
                       onClick={cycleWindow}
                     >
                       <Contrast size={12} />
@@ -631,7 +635,7 @@ export function SubspecialtyModulePlayer({
                 <div className="subspec-viewer-tools">
                   <button
                     type="button"
-                    className={`mc-player-pill-btn ${zoomLevel > 1 ? 'is-gold-active' : ''}`}
+                    className={`mc-top-btn ${zoomLevel > 1 ? 'is-gold-active' : ''}`}
                     onClick={cycleZoom}
                     title="Cycle clinical image zoom"
                   >
@@ -640,7 +644,7 @@ export function SubspecialtyModulePlayer({
                   </button>
                   <button
                     type="button"
-                    className={`mc-player-pill-btn ${windowPreset !== 'standard' ? 'is-gold-active' : ''}`}
+                    className={`mc-top-btn ${windowPreset !== 'standard' ? 'is-gold-active' : ''}`}
                     onClick={cycleWindow}
                     title="Toggle Window/Level contrast preset"
                   >
@@ -683,153 +687,155 @@ export function SubspecialtyModulePlayer({
             </div>
           )}
         </section>
+        </div>
       </div>
 
-      {/* Live Narration Captions */}
-      {showCaptions && slide.narrationText && (
-        <div className="mc-caption-bar" aria-live="polite">
-          <span>{slide.narrationText}</span>
-        </div>
-      )}
-
-      {/* Bottom Studio Voiceover Dock */}
-      <footer className="mc-audio-dock">
-        <div className="mc-audio-controls">
+      {/* Bottom Studio Voiceover Dock (identical to MasterclassPlayer) */}
+      <footer className="mc-dock">
+        <div className="mc-dock-nav">
           <button
             type="button"
-            className="mc-audio-play-btn"
-            onClick={togglePlayPause}
-            aria-label={isPlaying ? 'Pause narration' : 'Play narration'}
+            className="mc-dock-step-btn"
+            onClick={goPrev}
+            disabled={slideIndex === 0}
+            aria-label="Previous slide"
           >
-            {isPlaying ? <Pause size={14} /> : <Play size={14} fill="currentColor" />}
+            <ChevronLeft size={14} />
+            <span>Prev</span>
           </button>
-
-          <span className="mc-audio-time">
-            {formatTime(currentTime)} / {formatTime(duration)}
-          </span>
-
-          <input
-            type="range"
-            className="mc-audio-scrubber"
-            min={0}
-            max={duration || 100}
-            step={0.1}
-            value={Math.min(currentTime, duration || 100)}
-            onChange={(e) => {
-              const v = Number(e.target.value);
-              if (audioRef.current) audioRef.current.currentTime = v;
-              setCurrentTime(v);
-            }}
-            aria-label="Scrub voiceover audio"
-          />
-
-          {audioError && <span className="mc-audio-err">{audioError}</span>}
         </div>
 
-        <div className="mc-dock-right">
-          <button
-            type="button"
-            className={`mc-dock-chip ${showCaptions ? 'is-active' : ''}`}
-            onClick={() => setShowCaptions((v) => !v)}
-            title="Toggle captions (C)"
-          >
-            CC
-          </button>
-
-          <button
-            type="button"
-            className={`mc-dock-chip ${autoAdvance ? 'is-active' : ''}`}
-            onClick={() => setAutoAdvance((v) => !v)}
-            title="Auto-advance to next chapter when audio completes"
-          >
-            Auto
-          </button>
-
-          <button
-            type="button"
-            className="mc-dock-icon-btn"
-            onClick={() => setIsMuted((v) => !v)}
-            title="Mute or unmute audio (M)"
-          >
-            {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
-          </button>
-
-          <div className="mc-dock-nav">
+        <div className="mc-dock-center">
+          <div className="mc-audio-row">
             <button
               type="button"
-              className="mc-dock-nav-btn"
-              onClick={goPrev}
-              disabled={slideIndex === 0}
-              aria-label="Previous slide"
+              className="mc-play-circle"
+              onClick={togglePlayPause}
+              aria-label={isPlaying ? 'Pause narration' : 'Play narration'}
             >
-              <ChevronLeft size={15} />
+              {isPlaying ? <Pause size={14} /> : <Play size={14} fill="currentColor" />}
             </button>
+
+            <div className="mc-audio-track">
+              <div className="mc-audio-meta">
+                <span className="mc-audio-title">
+                  {audioError ?? `${ROMAN[slideIndex] ?? slideIndex + 1}. ${slide.title}`}
+                </span>
+                <span className="mc-audio-time">
+                  {formatTime(currentTime)} / {formatTime(duration)}
+                </span>
+              </div>
+              <div className="mc-scrubber-wrap">
+                <div className="mc-scrubber-fill" style={{ width: `${progressPct}%` }} />
+                <input
+                  type="range"
+                  className="mc-scrubber"
+                  min={0}
+                  max={duration || 100}
+                  step={0.1}
+                  value={Math.min(currentTime, duration || 100)}
+                  onChange={(e) => {
+                    const v = Number(e.target.value);
+                    if (audioRef.current) audioRef.current.currentTime = v;
+                    setCurrentTime(v);
+                  }}
+                  aria-label="Scrub voiceover audio"
+                />
+              </div>
+            </div>
+
             <button
               type="button"
-              className="mc-dock-nav-btn"
-              onClick={goNext}
-              disabled={slideIndex >= totalSlides - 1}
-              aria-label="Next slide"
+              className={`mc-pill-toggle ${showCaptions ? 'is-on' : ''}`}
+              onClick={() => setShowCaptions((v) => !v)}
+              title="Toggle captions (C)"
             >
-              <ChevronRight size={15} />
+              CC
+            </button>
+
+            <button
+              type="button"
+              className={`mc-pill-toggle ${autoAdvance ? 'is-on' : ''}`}
+              onClick={() => setAutoAdvance((v) => !v)}
+              title="Auto-advance to next chapter when audio completes"
+            >
+              Auto
+            </button>
+
+            <button
+              type="button"
+              className="mc-icon-btn"
+              onClick={() => setIsMuted((v) => !v)}
+              title="Mute or unmute audio (M)"
+            >
+              {isMuted ? <VolumeX size={14} /> : <Volume2 size={14} />}
             </button>
           </div>
+
+          {showCaptions && slide.narrationText && (
+            <div className="mc-caption-line" aria-live="polite" title={slide.narrationText}>
+              {slide.narrationText}
+            </div>
+          )}
+        </div>
+
+        <div className="mc-dock-nav">
+          <button
+            type="button"
+            className="mc-dock-step-btn is-next"
+            onClick={goNext}
+            disabled={slideIndex >= totalSlides - 1}
+            aria-label="Next slide"
+          >
+            <span>Next</span>
+            <ChevronRight size={14} />
+          </button>
         </div>
       </footer>
 
       {/* Slide Outline Drawer */}
       {slidesDrawerOpen && (
-        <div
-          className="mc-drawer-backdrop"
-          onClick={() => setSlidesDrawerOpen(false)}
-          role="presentation"
-        >
-          <aside
-            className="mc-slides-drawer"
-            onClick={(e) => e.stopPropagation()}
-            aria-label="Slide outline"
-          >
-            <div className="mc-drawer-head">
-              <div>
-                <span className="mc-eyebrow">{systemMeta.label.toUpperCase()}</span>
-                <h3>{fullTitle}</h3>
-              </div>
+        <aside className="mc-drawer" aria-label="Slide outline">
+          <div className="mc-drawer-head">
+            <div>
+              <span className="mc-eyebrow">{systemMeta.label.toUpperCase()}</span>
+              <h3>{fullTitle}</h3>
+            </div>
+            <button
+              type="button"
+              className="mc-icon-btn"
+              onClick={() => setSlidesDrawerOpen(false)}
+              aria-label="Close slide outline"
+            >
+              <X size={15} />
+            </button>
+          </div>
+          <div className="mc-drawer-list">
+            {moduleDef.slides.map((s, idx) => (
               <button
+                key={s.id}
                 type="button"
-                className="mc-icon-btn"
-                onClick={() => setSlidesDrawerOpen(false)}
-                aria-label="Close slide outline"
+                className={`mc-drawer-slide-btn ${idx === slideIndex ? 'is-active' : ''}`}
+                onClick={() => {
+                  onSelectSlide(idx);
+                  setSlidesDrawerOpen(false);
+                }}
               >
-                <X size={15} />
+                <span className="mc-drawer-num">{ROMAN[idx] ?? idx + 1}</span>
+                <div>
+                  <div className="mc-drawer-title">{s.title}</div>
+                  <div className="mc-drawer-kicker">{s.kicker}</div>
+                </div>
               </button>
-            </div>
-            <div className="mc-drawer-list">
-              {moduleDef.slides.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  className={`mc-drawer-slide-btn ${idx === slideIndex ? 'is-active' : ''}`}
-                  onClick={() => {
-                    onSelectSlide(idx);
-                    setSlidesDrawerOpen(false);
-                  }}
-                >
-                  <span className="mc-drawer-num">{ROMAN[idx] ?? idx + 1}</span>
-                  <div>
-                    <div className="mc-drawer-title">{s.title}</div>
-                    <div className="mc-drawer-kicker">{s.kicker}</div>
-                  </div>
-                </button>
-              ))}
-            </div>
-          </aside>
-        </div>
+            ))}
+          </div>
+        </aside>
       )}
 
       {/* Interactive Grading Matrix Modal Drawer */}
       {gradingDrawerOpen && (
         <div
-          className="mc-drawer-backdrop"
+          className="mc-schematic-backdrop"
           onClick={() => setGradingDrawerOpen(false)}
           role="presentation"
         >
