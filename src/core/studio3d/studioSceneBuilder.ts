@@ -41,6 +41,8 @@ export interface Studio3DPart {
 export interface BuiltStudioScene {
   root: THREE.Group;
   parts: Studio3DPart[];
+  boundingRadius: number;
+  center: THREE.Vector3;
   dispose: () => void;
 }
 
@@ -485,7 +487,7 @@ async function buildSchatzkerScene(typeId: string): Promise<BuiltStudioScene> {
     }
   }
 
-  return { root, parts, dispose: () => disposeGroup(root) };
+  return finalizeScene(root, parts);
 }
 
 /* ============================================================================
@@ -625,7 +627,7 @@ async function buildWeberAnkleScene(typeId: string): Promise<BuiltStudioScene> {
     root.add(dp.group);
   }
 
-  return { root, parts, dispose: () => disposeGroup(root) };
+  return finalizeScene(root, parts);
 }
 
 /* ============================================================================
@@ -802,7 +804,7 @@ async function buildShoulderInstabilityScene(typeId: string): Promise<BuiltStudi
     root.add(p.group);
   }
 
-  return { root, parts, dispose: () => disposeGroup(root) };
+  return finalizeScene(root, parts);
 }
 
 /* ============================================================================
@@ -813,15 +815,32 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
   const parts: Studio3DPart[] = [];
   const glb = await loadCachedGlb('/models/brain-anatomical.glb');
 
-  // Compute global bounding box to normalize brain cleanly to ~2.8 units wide
+  // Normalize orientation: brain-anatomical.glb is Z-up, rotate -90 deg around X to stand upright (Y-up, frontal facing +Z)
+  const rotMat = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
   glb.updateMatrixWorld(true);
-  const fullBox = new THREE.Box3().setFromObject(glb);
+  const fullBox = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  glb.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh) {
+      const m = obj as THREE.Mesh;
+      const g = m.geometry.clone();
+      g.applyMatrix4(m.matrixWorld);
+      g.applyMatrix4(rotMat);
+      g.computeBoundingBox();
+      if (g.boundingBox) {
+        tmpBox.copy(g.boundingBox);
+        fullBox.union(tmpBox);
+      }
+      g.dispose();
+    }
+  });
+
   const bCenter = new THREE.Vector3();
   const bSize = new THREE.Vector3();
   fullBox.getCenter(bCenter);
   fullBox.getSize(bSize);
   const maxDim = Math.max(bSize.x, bSize.y, bSize.z, 0.01);
-  const scale = 2.9 / maxDim;
+  const scale = 2.6 / maxDim;
 
   const isGlassMode =
     studio === 'neuro-leukodystrophy' ||
@@ -839,6 +858,7 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
 
     const g = mesh.geometry.clone();
     g.applyMatrix4(mesh.matrixWorld);
+    g.applyMatrix4(rotMat);
     g.translate(-bCenter.x, -bCenter.y, -bCenter.z);
     g.scale(scale, scale, scale);
     g.computeVertexNormals();
@@ -846,7 +866,19 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
 
     const pCenter = new THREE.Vector3();
     g.boundingBox?.getCenter(pCenter);
-    const explodeDir = pCenter.clone().normalize().multiplyScalar(0.75);
+    // Wide anatomical hemisphere/lobe separation on Explode so inner hippocampi & ventricles open completely!
+    const isOuterCortical =
+      !name.includes('hippocamp') &&
+      !name.includes('ventricle') &&
+      !name.includes('thalamus') &&
+      !name.includes('midbrain') &&
+      !name.includes('pons') &&
+      !name.includes('medulla');
+    const explodeMag = isOuterCortical ? 1.55 : 0.32;
+    const explodeDir = pCenter.clone().normalize().multiplyScalar(explodeMag);
+    if (isOuterCortical) {
+      explodeDir.x += pCenter.x >= 0 ? 0.65 : -0.65;
+    }
 
     const isHipp = name.includes('hippocamp') || name.includes('parahippocamp');
     const isVent = name.includes('ventricle');
@@ -1022,7 +1054,7 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
     root.add(part.group);
   });
 
-  return { root, parts, dispose: () => disposeGroup(root) };
+  return finalizeScene(root, parts);
 }
 
 function disposeGroup(group: THREE.Group) {
@@ -1034,6 +1066,16 @@ function disposeGroup(group: THREE.Group) {
       else m.material?.dispose();
     }
   });
+}
+
+function finalizeScene(root: THREE.Group, parts: Studio3DPart[]): BuiltStudioScene {
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const sphere = new THREE.Sphere();
+  box.getBoundingSphere(sphere);
+  const boundingRadius = Math.max(sphere.radius, 1.2);
+  const center = sphere.center.clone();
+  return { root, parts, boundingRadius, center, dispose: () => disposeGroup(root) };
 }
 
 export async function buildStudio3DScene(

@@ -15,9 +15,12 @@ import {
   Headphones,
   Image as ImageIcon,
   Layers,
+  MoreHorizontal,
   Palette,
   Pause,
+  Play,
   Scan,
+  Scissors,
   SlidersHorizontal,
   Tag,
   X,
@@ -62,8 +65,27 @@ interface ViewportProps {
   colorFragments: boolean;
   showNeighbors: boolean;
   showPins: boolean;
+  animateMotion: boolean;
+  sliceEnabled: boolean;
+  slicePos: number; // -1 to 1
   compactBadge?: string;
   onRemoveCompare?: () => void;
+}
+
+function computeFramedCamera(
+  view: StudioCameraView,
+  center: THREE.Vector3,
+  radius: number
+): { pos: THREE.Vector3; target: THREE.Vector3 } {
+  const dir = new THREE.Vector3(...view.pos)
+    .sub(new THREE.Vector3(...view.target))
+    .normalize();
+  // Generous 3.15x radius distance ensures 25–30% darkroom margin on all sides (never cropped!)
+  const dist = Math.max(radius * 3.15, 4.8);
+  return {
+    pos: center.clone().addScaledVector(dir, dist),
+    target: center.clone(),
+  };
 }
 
 function Studio3DViewport({
@@ -77,17 +99,23 @@ function Studio3DViewport({
   colorFragments,
   showNeighbors,
   showPins,
+  animateMotion,
+  sliceEnabled,
+  slicePos,
   compactBadge,
   onRemoveCompare,
 }: ViewportProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const builtRef = useRef<BuiltStudioScene | null>(null);
+  const clipPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, 0, -1), 10));
   const springRef = useRef({
     disp: displaced ? 1 : 0,
     dispVel: 0,
     expl: exploded ? 1 : 0,
     explVel: 0,
+    motionPhase: 0,
   });
   const [pins, setPins] = useState<ProjectedPin[]>([]);
   const [loading, setLoading] = useState(true);
@@ -99,14 +127,59 @@ function Studio3DViewport({
     colorFragments,
     showNeighbors,
     showPins,
+    animateMotion,
+    sliceEnabled,
+    slicePos,
     studioId,
+    cameraView,
   });
+
   useEffect(() => {
-    stateRef.current = { displaced, exploded, xray, colorFragments, showNeighbors, showPins, studioId };
+    stateRef.current = {
+      displaced,
+      exploded,
+      xray,
+      colorFragments,
+      showNeighbors,
+      showPins,
+      animateMotion,
+      sliceEnabled,
+      slicePos,
+      studioId,
+      cameraView,
+    };
+    if (rendererRef.current) {
+      rendererRef.current.localClippingEnabled = sliceEnabled;
+    }
+    const radius = builtRef.current?.boundingRadius ?? 1.8;
+    clipPlaneRef.current.constant = sliceEnabled ? slicePos * radius * 1.15 : 100;
+
     if (builtRef.current) {
       applyStudioMaterialState(builtRef.current.parts, { xray, colorFragments, showNeighbors });
+      // Attach clipping plane to every mesh material when Cutaway Slice is active
+      for (const p of builtRef.current.parts) {
+        const mats = [...p.corticalMeshes, ...p.cancellousMeshes].map(
+          (m) => m.material as THREE.Material
+        );
+        for (const mt of mats) {
+          mt.clippingPlanes = sliceEnabled ? [clipPlaneRef.current] : [];
+          mt.clipShadows = sliceEnabled;
+        }
+      }
     }
-  }, [displaced, exploded, xray, colorFragments, showNeighbors, showPins, studioId]);
+  }, [
+    displaced,
+    exploded,
+    xray,
+    colorFragments,
+    showNeighbors,
+    showPins,
+    animateMotion,
+    sliceEnabled,
+    slicePos,
+    studioId,
+    cameraView,
+  ]);
 
   const camTargetRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3; active: boolean }>({
     pos: new THREE.Vector3(...cameraView.pos),
@@ -115,14 +188,13 @@ function Studio3DViewport({
   });
 
   useEffect(() => {
-    camTargetRef.current = {
-      pos: new THREE.Vector3(...cameraView.pos),
-      target: new THREE.Vector3(...cameraView.target),
-      active: true,
-    };
+    const center = builtRef.current?.center ?? new THREE.Vector3(0, 0, 0);
+    const radius = builtRef.current?.boundingRadius ?? 1.8;
+    const framed = computeFramedCamera(cameraView, center, radius);
+    camTargetRef.current = { pos: framed.pos, target: framed.target, active: true };
   }, [cameraView, cameraTrigger]);
 
-  // Persistent WebGL renderer & OrbitControls (NEVER destroyed when switching types I–VI!)
+  // Persistent WebGLRenderer & OrbitControls
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
@@ -139,23 +211,23 @@ function Studio3DViewport({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.14;
+    renderer.localClippingEnabled = stateRef.current.sliceEnabled;
+    rendererRef.current = renderer;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
-    const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 80);
-    camera.position.set(...cameraView.pos);
+    const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 80);
+    camera.position.set(0, 0.4, 7.2);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.075;
-    controls.minDistance = 1.6;
-    controls.maxDistance = 14;
-    controls.target.set(...cameraView.target);
+    controls.minDistance = 2.0;
+    controls.maxDistance = 16;
     controls.addEventListener('start', () => {
       camTargetRef.current.active = false;
     });
 
-    // Studio 3-Point + Soft Hemisphere Lighting
     scene.add(new THREE.HemisphereLight('#d6e6ff', '#161e34', 1.05));
     const keyLight = new THREE.DirectionalLight('#fff7ea', 1.75);
     keyLight.position.set(4.8, 6.8, 5.5);
@@ -198,12 +270,19 @@ function Studio3DViewport({
       const st = stateRef.current;
       const sp = springRef.current;
 
-      // Critically-damped spring physics (stiffness = 120, damping = 19) for tactile physical motion
-      const dispTarget = st.displaced ? 1 : 0;
+      // Live Motion Animation: smoothly cycles Reduction <-> Displacement + gentle inspection yaw
+      let dispTarget = st.displaced ? 1 : 0;
+      if (st.animateMotion) {
+        sp.motionPhase += dt * 1.45;
+        // Smooth eased wave spending extra dwell time at peak displacement & reduction
+        const wave = 0.5 - 0.5 * Math.cos(sp.motionPhase);
+        dispTarget = wave * wave * (3 - 2 * wave);
+      }
       const explTarget = st.exploded ? 1 : 0;
+
+      // Critically-damped spring physics
       const k = 120;
       const d = 19;
-
       sp.dispVel += ((dispTarget - sp.disp) * k - sp.dispVel * d) * dt;
       sp.disp += sp.dispVel * dt;
       sp.explVel += ((explTarget - sp.expl) * k - sp.explVel * d) * dt;
@@ -223,6 +302,12 @@ function Studio3DViewport({
 
       const built = builtRef.current;
       if (built) {
+        if (st.animateMotion) {
+          built.root.rotation.y = Math.sin(sp.motionPhase * 0.45) * 0.24;
+        } else {
+          built.root.rotation.y += (0 - built.root.rotation.y) * Math.min(1, dt * 6);
+        }
+
         for (const p of built.parts) {
           tmpPos.copy(p.basePos).lerp(p.displacedPos, sp.disp);
           tmpPos.addScaledVector(p.explodePos, sp.expl);
@@ -240,7 +325,6 @@ function Studio3DViewport({
       controls.update();
       renderer.render(scene, camera);
 
-      // Update projected 3D pins every 3 frames
       frameCount++;
       if (built && frameCount % 3 === 0) {
         if (!st.showPins) {
@@ -258,15 +342,15 @@ function Studio3DViewport({
           for (const p of ordered) {
             if (p.isNeighbor || p.isGlassCortex) continue;
             if (hasAccents && st.studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) continue;
-            if (nextPins.length >= 4) break;
+            if (nextPins.length >= 3) break;
             tmpWorld.copy(p.pinLocalPos);
             p.group.localToWorld(tmpWorld);
             tmpWorld.project(camera);
             const sx = (tmpWorld.x * 0.5 + 0.5) * w;
             let sy = (-tmpWorld.y * 0.5 + 0.5) * h;
             for (const existing of nextPins) {
-              if (Math.abs(existing.x - sx) < 175 && Math.abs(existing.y - sy) < 36) {
-                sy = existing.y + (sy >= existing.y ? 38 : -38);
+              if (Math.abs(existing.x - sx) < 185 && Math.abs(existing.y - sy) < 38) {
+                sy = existing.y + (sy >= existing.y ? 40 : -40);
               }
             }
             const visible = tmpWorld.z < 1 && sx > 32 && sx < w - 32 && sy > 52 && sy < h - 32;
@@ -293,12 +377,12 @@ function Studio3DViewport({
       builtRef.current?.dispose();
       builtRef.current = null;
       sceneRef.current = null;
+      rendererRef.current = null;
       renderer.dispose();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Swap fracture / pathology group seamlessly on the SAME live WebGL canvas (zero flash!)
+  // Seamless zero-flash model swap + automatic bounding-sphere framing!
   useEffect(() => {
     let cancelled = false;
     const isInitialLoad = !builtRef.current;
@@ -310,20 +394,37 @@ function Studio3DViewport({
           built.dispose();
           return;
         }
+        const prevStudioChanged = isInitialLoad;
         if (builtRef.current) {
           sceneRef.current.remove(builtRef.current.root);
           builtRef.current.dispose();
         }
         builtRef.current = built;
         sceneRef.current.add(built.root);
-        // Trigger subtle spring entrance from reduced -> displaced when switching types
-        springRef.current.disp = stateRef.current.displaced ? 0.15 : 0;
+
+        // Auto-frame camera generously around exact bounding sphere
+        const framed = computeFramedCamera(stateRef.current.cameraView, built.center, built.boundingRadius);
+        camTargetRef.current = { pos: framed.pos, target: framed.target, active: true };
+        if (prevStudioChanged) {
+          springRef.current.disp = 0;
+        } else {
+          springRef.current.disp = stateRef.current.displaced ? 0.12 : 0;
+        }
         springRef.current.dispVel = 0;
+
         applyStudioMaterialState(built.parts, {
           xray: stateRef.current.xray,
           colorFragments: stateRef.current.colorFragments,
           showNeighbors: stateRef.current.showNeighbors,
         });
+        if (stateRef.current.sliceEnabled) {
+          clipPlaneRef.current.constant = stateRef.current.slicePos * built.boundingRadius * 1.15;
+          for (const p of built.parts) {
+            for (const m of [...p.corticalMeshes, ...p.cancellousMeshes]) {
+              (m.material as THREE.Material).clippingPlanes = [clipPlaneRef.current];
+            }
+          }
+        }
         setLoading(false);
       })
       .catch(() => {
@@ -391,9 +492,13 @@ export function Studio3DWorkspace({
   const [cameraTrigger, setCameraTrigger] = useState(1);
   const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
   const [studioMenuOpen, setStudioMenuOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
 
   const [displaced, setDisplaced] = useState(true);
   const [exploded, setExploded] = useState(false);
+  const [animateMotion, setAnimateMotion] = useState(true);
+  const [sliceEnabled, setSliceEnabled] = useState(false);
+  const [slicePos, setSlicePos] = useState(0.05);
   const [xray, setXray] = useState(false);
   const [colorFragments, setColorFragments] = useState(true);
   const [showNeighbors, setShowNeighbors] = useState(true);
@@ -410,13 +515,19 @@ export function Studio3DWorkspace({
 
   const activeCamera = studioDef.cameras[cameraIdx] ?? studioDef.cameras[0];
 
-  useEffect(() => {
-    setCameraIdx(0);
-    setCompareIds([]);
-    setExploded(false);
-    setDisplaced(true);
-    setXray(false);
-  }, [studioDef.id]);
+  const handleSwitchStudio = useCallback(
+    (nextId: StudioKind) => {
+      setCameraIdx(0);
+      setCompareIds([]);
+      setExploded(false);
+      setDisplaced(true);
+      setXray(false);
+      setSliceEnabled(false);
+      setStudioMenuOpen(false);
+      onSwitchStudio(nextId);
+    },
+    [onSwitchStudio]
+  );
 
   const toggleCompare = useCallback(() => {
     setCompareIds((prev) => {
@@ -448,14 +559,19 @@ export function Studio3DWorkspace({
     if (activeTypeIdx < studioDef.types.length - 1) onSelectType(studioDef.types[activeTypeIdx + 1].id);
   }, [activeTypeIdx, studioDef.types, onSelectType]);
 
-  // Keyboard shortcuts (exact pro workflow: D, E, X, C, N, V, Arrows)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA')) return;
       const k = e.key.toLowerCase();
-      if (k === 'd') setDisplaced((v) => !v);
-      else if (k === 'e') setExploded((v) => !v);
+      if (e.key === ' ') {
+        e.preventDefault();
+        setAnimateMotion((v) => !v);
+      } else if (k === 'd') {
+        setAnimateMotion(false);
+        setDisplaced((v) => !v);
+      } else if (k === 'e') setExploded((v) => !v);
+      else if (k === 's') setSliceEnabled((v) => !v);
       else if (k === 'x') setXray((v) => !v);
       else if (k === 'c') setColorFragments((v) => !v);
       else if (k === 'n') setShowPins((v) => !v);
@@ -465,6 +581,7 @@ export function Studio3DWorkspace({
       else if (e.key === 'Escape') {
         setDrawerOpen(false);
         setShowRealCase(false);
+        setMoreMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -505,6 +622,9 @@ export function Studio3DWorkspace({
                 colorFragments={colorFragments}
                 showNeighbors={showNeighbors}
                 showPins={showPins}
+                animateMotion={animateMotion}
+                sliceEnabled={sliceEnabled}
+                slicePos={slicePos}
                 compactBadge={`${spec.pillLabel} · ${spec.title}`}
                 onRemoveCompare={() =>
                   setCompareIds((prev) => (prev.length <= 2 ? [] : prev.filter((x) => x !== cid)))
@@ -524,10 +644,13 @@ export function Studio3DWorkspace({
             colorFragments={colorFragments}
             showNeighbors={showNeighbors}
             showPins={showPins}
+            animateMotion={animateMotion}
+            sliceEnabled={sliceEnabled}
+            slicePos={slicePos}
           />
         )}
 
-        {/* Minimalist Floating Top-Left Controls */}
+        {/* Minimalist Top-Left Cluster */}
         <div className="s3d-float-tl">
           <button
             type="button"
@@ -546,6 +669,7 @@ export function Studio3DWorkspace({
               onClick={() => {
                 setCameraMenuOpen((v) => !v);
                 setStudioMenuOpen(false);
+                setMoreMenuOpen(false);
               }}
             >
               <Camera size={13} />
@@ -579,6 +703,7 @@ export function Studio3DWorkspace({
               onClick={() => {
                 setStudioMenuOpen((v) => !v);
                 setCameraMenuOpen(false);
+                setMoreMenuOpen(false);
               }}
             >
               <span>
@@ -594,10 +719,7 @@ export function Studio3DWorkspace({
                     key={s.id}
                     type="button"
                     className={s.id === studioDef.id ? 'is-active' : ''}
-                    onClick={() => {
-                      onSwitchStudio(s.id);
-                      setStudioMenuOpen(false);
-                    }}
+                    onClick={() => handleSwitchStudio(s.id)}
                   >
                     <strong>
                       {s.titlePrefix}
@@ -611,63 +733,59 @@ export function Studio3DWorkspace({
           </div>
         </div>
 
-        {/* Minimalist Floating Top-Right 3D Action Controls */}
+        {/* Minimalist Top-Right Circular Icon Cluster (Zero Clutter) */}
         <div className="s3d-float-tr">
           <button
             type="button"
-            className={`s3d-icon-pill ${exploded ? 'is-active' : ''}`}
+            className={`s3d-circle-btn ${animateMotion ? 'is-active' : ''}`}
+            onClick={() => setAnimateMotion((v) => !v)}
+            title="Play / Pause live injury & atrophy motion (Space)"
+            aria-label="Play or pause motion"
+          >
+            {animateMotion ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
+          </button>
+
+          <button
+            type="button"
+            className={`s3d-circle-btn ${exploded ? 'is-active' : ''}`}
             onClick={() => setExploded((v) => !v)}
-            title="Explode fragments / lobes (E)"
+            title="Explode apart to see inner anatomy (E)"
+            aria-label="Explode view"
           >
-            <Expand size={14} />
-            <span>Explode</span>
+            <Expand size={15} />
           </button>
 
           <button
             type="button"
-            className={`s3d-icon-pill ${displaced ? 'is-active' : ''}`}
-            onClick={() => setDisplaced((v) => !v)}
+            className={`s3d-circle-btn ${displaced && !animateMotion ? 'is-active' : ''}`}
+            onClick={() => {
+              setAnimateMotion(false);
+              setDisplaced((v) => !v);
+            }}
             title={`Toggle ${studioDef.displacedLabel} / ${studioDef.reducedLabel} (D)`}
+            aria-label="Toggle displaced or reduced"
           >
-            <SlidersHorizontal size={14} />
-            <span>{displaced ? studioDef.displacedLabel : studioDef.reducedLabel}</span>
+            <SlidersHorizontal size={15} />
           </button>
 
           <button
             type="button"
-            className={`s3d-icon-pill ${xray ? 'is-active' : ''}`}
+            className={`s3d-circle-btn ${sliceEnabled ? 'is-active' : ''}`}
+            onClick={() => setSliceEnabled((v) => !v)}
+            title="Cutaway Cross-Section Slice (S)"
+            aria-label="Toggle cutaway slice"
+          >
+            <Scissors size={15} />
+          </button>
+
+          <button
+            type="button"
+            className={`s3d-circle-btn ${xray ? 'is-active' : ''}`}
             onClick={() => setXray((v) => !v)}
             title={`${studioDef.xrayLabel} (X)`}
+            aria-label="Toggle X-Ray shader"
           >
-            <Scan size={14} />
-            <span>X-Ray</span>
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${colorFragments ? 'is-active' : ''}`}
-            onClick={() => setColorFragments((v) => !v)}
-            title="Color structures (C)"
-          >
-            <Palette size={15} />
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${showNeighbors ? 'is-active' : ''}`}
-            onClick={() => setShowNeighbors((v) => !v)}
-            title="Toggle neighboring bones"
-          >
-            <Layers size={15} />
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${showPins ? 'is-active' : ''}`}
-            onClick={() => setShowPins((v) => !v)}
-            title="Toggle 3D pins (N)"
-          >
-            <Tag size={15} />
+            <Scan size={15} />
           </button>
 
           <button
@@ -675,30 +793,101 @@ export function Studio3DWorkspace({
             className={`s3d-circle-btn ${compareIds.length > 0 ? 'is-active' : ''}`}
             onClick={toggleCompare}
             title="Compare side-by-side (V)"
+            aria-label="Compare side by side"
           >
             <Columns2 size={15} />
           </button>
 
-          <button
-            type="button"
-            className={`s3d-circle-btn ${showRealCase ? 'is-active' : ''}`}
-            onClick={() => setShowRealCase((v) => !v)}
-            title="Toggle Real Clinical CT/MRI Case Overlay"
-          >
-            <ImageIcon size={15} />
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${isPlayingAudio ? 'is-active' : ''}`}
-            onClick={toggleAudio}
-            title="Play ElevenLabs Studio Narration"
-          >
-            {isPlayingAudio ? <Pause size={15} /> : <Headphones size={15} />}
-          </button>
+          <div className="s3d-dropdown-wrap">
+            <button
+              type="button"
+              className={`s3d-circle-btn ${moreMenuOpen ? 'is-active' : ''}`}
+              onClick={() => {
+                setMoreMenuOpen((v) => !v);
+                setCameraMenuOpen(false);
+                setStudioMenuOpen(false);
+              }}
+              title="More options"
+              aria-label="More options"
+            >
+              <MoreHorizontal size={16} />
+            </button>
+            {moreMenuOpen && (
+              <div className="s3d-dropdown-menu is-right">
+                <button
+                  type="button"
+                  className={colorFragments ? 'is-active' : ''}
+                  onClick={() => setColorFragments((v) => !v)}
+                >
+                  <span className="s3d-menu-row">
+                    <Palette size={13} /> Color structures (C)
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={showNeighbors ? 'is-active' : ''}
+                  onClick={() => setShowNeighbors((v) => !v)}
+                >
+                  <span className="s3d-menu-row">
+                    <Layers size={13} /> Neighbouring bones
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={showPins ? 'is-active' : ''}
+                  onClick={() => setShowPins((v) => !v)}
+                >
+                  <span className="s3d-menu-row">
+                    <Tag size={13} /> Name the fragments (N)
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={showRealCase ? 'is-active' : ''}
+                  onClick={() => {
+                    setShowRealCase((v) => !v);
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  <span className="s3d-menu-row">
+                    <ImageIcon size={13} /> Real Clinical CT/MRI Case
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={isPlayingAudio ? 'is-active' : ''}
+                  onClick={() => {
+                    toggleAudio();
+                    setMoreMenuOpen(false);
+                  }}
+                >
+                  <span className="s3d-menu-row">
+                    <Headphones size={13} /> {isPlayingAudio ? 'Pause Voiceover' : 'Play Studio Voiceover'}
+                  </span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Optional PiP Real Clinical Case Overlay (Our unfair advantage — zero clutter!) */}
+        {/* Interactive Cutaway Cross-Section Slider (appears when Slice is active) */}
+        {sliceEnabled && (
+          <div className="s3d-slice-bar">
+            <Scissors size={13} />
+            <span>CUTAWAY SLICE</span>
+            <input
+              type="range"
+              min={-0.95}
+              max={0.95}
+              step={0.02}
+              value={slicePos}
+              onChange={(e) => setSlicePos(Number(e.target.value))}
+              aria-label="Cutaway cross-section depth"
+            />
+          </div>
+        )}
+
+        {/* Optional PiP Real Clinical Case Overlay */}
         {showRealCase && (
           <div className="s3d-real-case-pip">
             <div className="s3d-pip-head">
@@ -712,7 +901,7 @@ export function Studio3DWorkspace({
         )}
       </div>
 
-      {/* Sleek Collapsible Bottom Sheet (Roman/Type Pills + Editorial Drawer) */}
+      {/* Sleek Collapsible Bottom Sheet */}
       <section className={`s3d-bottom-sheet ${drawerOpen ? 'is-open' : ''}`}>
         <button
           type="button"
@@ -778,7 +967,7 @@ export function Studio3DWorkspace({
             className="s3d-expand-btn"
             onClick={() => setDrawerOpen((v) => !v)}
           >
-            <span>{drawerOpen ? 'Hide Notes' : 'Read Details & Dictation'}</span>
+            <span>{drawerOpen ? 'Hide Notes' : 'Details & Dictation'}</span>
             {drawerOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
           </button>
         </div>
