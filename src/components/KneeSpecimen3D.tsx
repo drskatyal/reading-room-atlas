@@ -77,6 +77,7 @@ interface KneeSpecimen3DProps {
   onQuizStructureClick?: (id: StructureId) => void;
   autoOrbit?: boolean;
   compactChrome?: boolean;
+  spotlightActive?: boolean;
 }
 
 function computeSurfaceAnchorLocal(geom: THREE.BufferGeometry): THREE.Vector3 {
@@ -212,6 +213,7 @@ export function KneeSpecimen3D({
   onQuizStructureClick,
   autoOrbit = false,
   compactChrome = false,
+  spotlightActive = false,
 }: KneeSpecimen3DProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const layersRef = useRef<HTMLDivElement | null>(null);
@@ -273,6 +275,7 @@ export function KneeSpecimen3D({
     hideLabels,
     landmarks,
     autoOrbit,
+    spotlightActive,
   });
   stateRef.current = {
     jointDef,
@@ -293,6 +296,7 @@ export function KneeSpecimen3D({
     hideLabels,
     landmarks,
     autoOrbit,
+    spotlightActive,
   };
 
   const callbacksRef = useRef({ onSelectStructure, onQuizStructureClick });
@@ -364,7 +368,7 @@ export function KneeSpecimen3D({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(width, height, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.89;
+    renderer.toneMappingExposure = 1.08;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.shadowMap.autoUpdate = false;
@@ -384,7 +388,7 @@ export function KneeSpecimen3D({
     controls.target.set(0.0, 0.18, 0.15);
     controls.update();
 
-    // Environment & Surgical Suite Studio Lighting
+    // Environment & Museum-Grade 3-Point + Dual-Rim Studio Lighting
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envTarget = pmrem.fromScene(roomEnv, 0.04);
@@ -392,30 +396,34 @@ export function KneeSpecimen3D({
     roomEnv.dispose();
     pmrem.dispose();
 
-    const hemiLight = new THREE.HemisphereLight(0xf1f5f9, 0x261f19, 0.24);
+    const hemiLight = new THREE.HemisphereLight(0xf8fafc, 0x1a1512, 0.32);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff7eb, 1.48);
-    keyLight.position.set(6.4, 5.4, 2.4);
+    const keyLight = new THREE.DirectionalLight(0xfff5e4, 2.35);
+    keyLight.position.set(5.8, 5.6, 3.4);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(2048, 2048);
     keyLight.shadow.camera.left = -3.6;
     keyLight.shadow.camera.right = 3.6;
     keyLight.shadow.camera.top = 3.8;
     keyLight.shadow.camera.bottom = -3.8;
     keyLight.shadow.camera.near = 1.5;
     keyLight.shadow.camera.far = 16.0;
-    keyLight.shadow.bias = -0.0004;
-    keyLight.shadow.normalBias = 0.018;
+    keyLight.shadow.bias = -0.0003;
+    keyLight.shadow.normalBias = 0.015;
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xc8e2f8, 0.22);
+    const fillLight = new THREE.DirectionalLight(0xc8e2f8, 0.38);
     fillLight.position.set(-5.2, 1.4, 2.8);
     scene.add(fillLight);
 
-    const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.68);
-    rimLight.position.set(0.4, 3.4, -6.0);
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 1.8);
+    rimLight.position.set(-2.4, 3.8, -5.8);
     scene.add(rimLight);
+
+    const goldRimLight = new THREE.DirectionalLight(0xfde68a, 1.05);
+    goldRimLight.position.set(4.2, -1.4, -4.4);
+    scene.add(goldRimLight);
 
     // Subtle Studio Backdrop Sphere with vignette texture
     const vignetteTex = createStudioVignetteTexture(theme);
@@ -966,6 +974,7 @@ export function KneeSpecimen3D({
         hoveredStructure: hoveredStructureRef.current,
         jointDef: s.jointDef,
         extraDamagedStructures: extraDamaged,
+        spotlightActive: s.spotlightActive,
       });
 
       const pState = {

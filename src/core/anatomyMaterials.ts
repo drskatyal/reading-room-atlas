@@ -598,22 +598,22 @@ export function createTissueMaterial(
   if (isBone) {
     const mat = new THREE.MeshPhysicalMaterial({
       ...common,
-      color: 0xc2ab89,
+      color: 0xdccbb0,
       map: bank.boneAlbedo,
       vertexColors: true,
-      roughness: 0.68,
+      roughness: 0.52,
       metalness: 0.0,
-      clearcoat: 0.04,
-      clearcoatRoughness: 0.66,
-      sheen: 0.06,
-      sheenColor: new THREE.Color(0xc2ac8c),
+      clearcoat: 0.14,
+      clearcoatRoughness: 0.42,
+      sheen: 0.14,
+      sheenColor: new THREE.Color(0xf6ead4),
       normalMap: bank.boneNormal,
-      normalScale: new THREE.Vector2(0.28, 0.28),
+      normalScale: new THREE.Vector2(0.58, 0.58),
       roughnessMap: bank.boneRoughness,
-      envMapIntensity: 0.2,
+      envMapIntensity: 0.44,
     });
     attachFresnelXrayShader(mat, xrayUniform);
-    mat.userData.baseColorHex = 0xc2ab89;
+    mat.userData.baseColorHex = 0xdccbb0;
     mat.userData.xrayColorHex = 0xc5d3e6;
     mat.userData.boneAlbedoMap = bank.boneAlbedo;
     mat.userData.xrayApplied = false;
@@ -828,6 +828,7 @@ export interface SpecimenSyncParams {
   hoveredStructure: string | null;
   jointDef?: JointAtlasDefinition;
   extraDamagedStructures?: ReadonlySet<string>;
+  spotlightActive?: boolean;
 }
 
 export function syncSpecimenMaterialsAndVisibility(params: SpecimenSyncParams): void {
@@ -842,11 +843,16 @@ export function syncSpecimenMaterialsAndVisibility(params: SpecimenSyncParams): 
     hoveredStructure,
     jointDef,
     extraDamagedStructures,
+    spotlightActive = false,
   } = params;
 
   xrayUniform.uXrayMode.value = visibility.xrayBones ? 1.0 : 0.0;
 
   const isKnee = !jointDef || jointDef.id === 'knee';
+  const activeIsBone = jointDef
+    ? jointDef.boneNames.includes(activeStructure)
+    : BONE_NAMES.has(activeStructure) || activeStructure === 'Patella';
+  const spotlightSoftTissue = spotlightActive && Boolean(activeStructure) && !activeIsBone;
   const isBucket = isKnee && chapterId === 'bucket-handle';
   const isAclBad = isKnee && (chapterId === 'acl-rupture' || chapterId === 'unhappy-triad');
   const isPclBad = isKnee && chapterId === 'pcl-dashboard';
@@ -931,25 +937,47 @@ export function syncSpecimenMaterialsAndVisibility(params: SpecimenSyncParams): 
           (name === 'PCL' && isPclBad) ||
           (name === 'MCL' && isMclBad)));
 
+    // Selective Spotlight Ghosting: when teaching a specific ligament/tendon/cartilage,
+    // keep bones razor-clear and gently dim unrelated soft tissues so the target structure pops
+    if (!isBone && !isCartilage) {
+      const shouldDimSoft =
+        spotlightSoftTissue && !isSelected && !isPatho && !isHovered && !/bursa/i.test(name);
+      if (shouldDimSoft) {
+        if (!mat.transparent || mat.opacity !== 0.22) {
+          mat.transparent = true;
+          mat.opacity = 0.22;
+          mat.depthWrite = false;
+          mat.userData.spotlightDimmed = true;
+          shaderDirty = true;
+        }
+      } else if (mat.userData.spotlightDimmed) {
+        mat.transparent = false;
+        mat.opacity = 1.0;
+        mat.depthWrite = true;
+        mat.userData.spotlightDimmed = false;
+        shaderDirty = true;
+      }
+    }
+
     if (isPatho) {
-      mat.emissive.setHex(0x7f1d1d);
-      mat.emissiveIntensity = isSelected ? 0.55 : 0.34;
+      mat.emissive.setHex(0xdc2626);
+      mat.emissiveIntensity = isSelected ? 0.68 : 0.45;
       if (isKnee && name === 'ACL' && isAclBad && !mat.transparent) {
         mat.transparent = true;
         mat.opacity = 0.68;
         shaderDirty = true;
       }
     } else if (isSelected) {
-      mat.emissive.setHex(0x0ea5e9);
-      mat.emissiveIntensity = isBone ? 0.06 : 0.34;
+      mat.emissive.setHex(isBone ? 0xe4c37a : 0x38bdf8);
+      mat.emissiveIntensity = isBone ? 0.14 : 0.48;
       if (isKnee && name === 'ACL' && mat.transparent) {
         mat.transparent = false;
         mat.opacity = 1.0;
         shaderDirty = true;
       }
     } else if (isHovered) {
-      mat.emissive.setHex(0x0284c7);
-      mat.emissiveIntensity = isBone ? 0.04 : 0.16;
+      mat.emissive.setHex(0xe4c37a);
+      mat.emissiveIntensity = isBone ? 0.08 : 0.22;
     } else {
       mat.emissive.setHex(0x000000);
       mat.emissiveIntensity = 0;

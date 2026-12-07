@@ -45,6 +45,10 @@ export interface MasterclassSlide {
   flexionDeg?: number;
   /** Optional showcase pathologies cycled on Prologue slide */
   prologueCycle?: Array<{ label: string; moduleId: ModuleId; focusStructure: StructureId }>;
+  /** Real open-access clinical pathology MRI plate (shown on pathology slides instead of normal MRI) */
+  pathologyCaseImage?: string;
+  pathologyCaseTitle?: string;
+  pathologyCaseCaption?: string;
 }
 
 export interface MasterclassDeck {
@@ -268,6 +272,10 @@ export const ANKLE_MASTERCLASS: MasterclassDeck = {
       mriContrast: 'pdfatsat-clinical',
       targetBadge: 'ATFL Torn Midsubstance',
       flexionDeg: 20,
+      pathologyCaseImage: '/pathology/ankle/atfl-tear-mri.jpg',
+      pathologyCaseTitle: 'Axial T2 MRI · Complete ATFL Rupture (A) vs Normal Intact ATFL (B)',
+      pathologyCaseCaption:
+        'Left (A): Complete Grade III ATFL disruption at the fibular-talar interval with wavy discontinuous fibers and anterolateral fluid extravasation (arrow). Right (B): Normal taut low-signal ATFL band for direct side-by-side comparison.',
     },
     {
       id: 'path-olt',
@@ -296,6 +304,10 @@ export const ANKLE_MASTERCLASS: MasterclassDeck = {
       mriContrast: 'pdfatsat-clinical',
       targetBadge: 'Unstable Stage III OLT',
       flexionDeg: 0,
+      pathologyCaseImage: '/pathology/ankle/talar-ocl-mri.jpg',
+      pathologyCaseTitle: '3-Plane 3T MRI · Medial Talar Dome Osteochondral Lesion (OLT)',
+      pathologyCaseCaption:
+        'Sagittal (A), Coronal (B), and Axial (C) fluid-sensitive MRI demonstrating a classic medial talar dome osteochondral defect with high-T2 subchondral cysts, surrounding marrow edema, and precise three-plane caliper measurements.',
     },
     {
       id: 'path-achilles',
@@ -324,6 +336,10 @@ export const ANKLE_MASTERCLASS: MasterclassDeck = {
       mriContrast: 'pdfatsat-clinical',
       targetBadge: 'Critical Zone (2–6 cm)',
       flexionDeg: 0,
+      pathologyCaseImage: '/pathology/ankle/achilles-rupture-mri.jpg',
+      pathologyCaseTitle: 'Sagittal MRI · Acute Complete Achilles Tendon Rupture',
+      pathologyCaseCaption:
+        'Midline sagittal MRI through the hypovascular critical zone showing complete full-thickness Achilles fiber discontinuity, a wavy retracted proximal stump, interposed hemorrhage/fluid gap, and Kager fat pad edema.',
     },
     {
       id: 'workstation',

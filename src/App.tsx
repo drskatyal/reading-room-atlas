@@ -8,6 +8,7 @@ import { LandingHomePage } from './components/LandingHomePage';
 import { MasterclassPlayer } from './components/MasterclassPlayer';
 import { ModuleOverviewPage } from './components/ModuleOverviewPage';
 import { MriReportingGuidePage } from './components/MriReportingGuidePage';
+import { PathologyCaseMriPanel } from './components/PathologyCaseMriPanel';
 import { PathologySidebar } from './components/PathologySidebar';
 import { TopModuleBar } from './components/TopModuleBar';
 import { computeKneeKinematics } from './core/coordinates';
@@ -200,6 +201,7 @@ export function App() {
   const [mcAutoPlay, setMcAutoPlay] = useState(false);
   const [mcStartPresent, setMcStartPresent] = useState(false);
   const [isNarrating, setIsNarrating] = useState(false);
+  const [mcCompareNormal, setMcCompareNormal] = useState(false);
 
   // Fetch per-joint landmarks JSON whenever active joint changes
   useEffect(() => {
@@ -436,6 +438,7 @@ export function App() {
       const safeIdx = Math.max(0, Math.min(deck.slides.length - 1, nextIdx));
       const slide = deck.slides[safeIdx];
       setMasterclassSlideIndex(safeIdx);
+      setMcCompareNormal(false);
       enableAllStructures(targetDef);
 
       if (slide.kind === 'quiz') {
@@ -884,28 +887,52 @@ export function App() {
               hideLabels={activeMcSlide.kind === 'prologue' || (activeMcSlide.kind === 'quiz' && quizHideTarget)}
               autoOrbit={activeMcSlide.kind === 'prologue' || isNarrating}
               compactChrome
+              spotlightActive={activeMcSlide.kind === 'anatomy' || activeMcSlide.kind === 'pathology'}
               onQuizStructureClick={handleQuizLocateClick}
             />
 
             {mcShowMri && (
               <div className="mri-pane-slot">
-                <ClinicalStackMriViewer
-                  jointDef={jointDef}
-                  planeMode={mriPlane}
-                  contrastPreset={mriContrast}
-                  activeStructure={activeStructure}
-                  enabledStructures={enabledStructures}
-                  showAllLabels={showAllLabels}
-                  onToggleAllLabels={() => setShowAllLabels((v) => !v)}
-                  isPathologyMode={activeMcSlide.kind === 'pathology'}
-                  targetBadge={targetBadge}
-                  hideLabels={activeMcSlide.kind === 'quiz' && quizHideTarget}
-                  focusTrigger={mriFocusTrigger}
-                  hidden={false}
-                  isNarrating={isNarrating}
-                  compactChrome
-                  onSelectStructure={handleViewportStructurePick}
-                />
+                {activeMcSlide.pathologyCaseImage && !mcCompareNormal ? (
+                  <PathologyCaseMriPanel
+                    imageSrc={activeMcSlide.pathologyCaseImage}
+                    title={activeMcSlide.pathologyCaseTitle ?? activeMcSlide.title}
+                    caption={activeMcSlide.pathologyCaseCaption ?? activeMcSlide.pearl}
+                    onToggleCompareNormal={() => setMcCompareNormal(true)}
+                  />
+                ) : (
+                  <div className="mc-mri-compare-wrap">
+                    {activeMcSlide.pathologyCaseImage && (
+                      <div className="mc-compare-banner">
+                        <span>Comparing against Normal 3.0T Reference Stack</span>
+                        <button
+                          type="button"
+                          className="mc-top-btn is-gold-active"
+                          onClick={() => setMcCompareNormal(false)}
+                        >
+                          Back to Pathology MRI
+                        </button>
+                      </div>
+                    )}
+                    <ClinicalStackMriViewer
+                      jointDef={jointDef}
+                      planeMode={mriPlane}
+                      contrastPreset={mriContrast}
+                      activeStructure={activeStructure}
+                      enabledStructures={enabledStructures}
+                      showAllLabels={showAllLabels}
+                      onToggleAllLabels={() => setShowAllLabels((v) => !v)}
+                      isPathologyMode={activeMcSlide.kind === 'pathology'}
+                      targetBadge={targetBadge}
+                      hideLabels={activeMcSlide.kind === 'quiz' && quizHideTarget}
+                      focusTrigger={mriFocusTrigger}
+                      hidden={false}
+                      isNarrating={isNarrating}
+                      compactChrome
+                      onSelectStructure={handleViewportStructurePick}
+                    />
+                  </div>
+                )}
               </div>
             )}
           </div>
