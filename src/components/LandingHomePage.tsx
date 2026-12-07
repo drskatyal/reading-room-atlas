@@ -8,10 +8,17 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { getMasterclassDeck } from '../data/masterclassDecks';
+import {
+  ORGAN_SYSTEMS,
+  SUBSPECIALTY_MODULES,
+  getOrganSystemMeta,
+} from '../data/subspecialtyCurriculum';
 import type {
   AppWorkspaceMode,
   JointAtlasDefinition,
   JointId,
+  ModalityTag,
+  OrganSystemId,
   StructureId,
 } from '../types/atlas';
 
@@ -28,25 +35,50 @@ interface LandingHomePageProps {
       autoPlay?: boolean;
     }
   ) => void;
+  onLaunchSubspecialty: (curriculumId: string, slideId?: string, autoPlay?: boolean) => void;
 }
 
 interface QuickIndexItem {
   key: string;
-  jointId: JointId;
-  jointShort: string;
+  kind: 'joint' | 'subspecialty';
+  jointId?: JointId;
+  curriculumId?: string;
+  systemLabel: string;
   badge: string;
   title: string;
   subtitle: string;
-  launchMode: 'module-overview' | 'pathology' | 'report-guide';
+  launchMode?: 'module-overview' | 'pathology' | 'report-guide';
   moduleId?: string;
   chapterId?: string;
 }
 
-export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePageProps) {
+const ALL_MODALITIES: ModalityTag[] = ['MRI', 'CT', 'CTA', 'HRCT', 'X-Ray', 'Ultrasound'];
+
+export function LandingHomePage({
+  joints,
+  onLaunchJointMode,
+  onLaunchSubspecialty,
+}: LandingHomePageProps) {
   const [query, setQuery] = useState('');
+  const [selectedSystem, setSelectedSystem] = useState<'all' | OrganSystemId>('all');
+  const [selectedModality, setSelectedModality] = useState<'all' | ModalityTag>('all');
+
+  const totalOpenModules = joints.length + SUBSPECIALTY_MODULES.length;
 
   const quickIndex = useMemo<QuickIndexItem[]>(() => {
     const items: QuickIndexItem[] = [];
+    for (const mod of SUBSPECIALTY_MODULES) {
+      const sys = getOrganSystemMeta(mod.organSystem);
+      items.push({
+        key: `sub-${mod.id}`,
+        kind: 'subspecialty',
+        curriculumId: mod.id,
+        systemLabel: sys.shortLabel,
+        badge: mod.modalities.join(' · '),
+        title: `${mod.titlePrefix}${mod.titleItalic}`,
+        subtitle: mod.subtitle,
+      });
+    }
     for (const j of joints) {
       const deck = getMasterclassDeck(j.id);
       const deckTitle = `${deck.titlePrefix}${deck.titleItalic}`;
@@ -54,9 +86,10 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
         if (m.category !== 'pathology') continue;
         items.push({
           key: `${j.id}-path-${m.id}`,
+          kind: 'joint',
           jointId: j.id,
-          jointShort: deckTitle,
-          badge: 'Pathology',
+          systemLabel: deckTitle,
+          badge: 'MSK 3T Pathology',
           title: m.title,
           subtitle: m.diagnosticSign,
           launchMode: 'pathology',
@@ -66,8 +99,9 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
       for (const ch of j.reportGuide.chapters) {
         items.push({
           key: `${j.id}-guide-${ch.id}`,
+          kind: 'joint',
           jointId: j.id,
-          jointShort: deckTitle,
+          systemLabel: deckTitle,
           badge: 'Reporting',
           title: `${ch.number}. ${ch.title}`,
           subtitle: ch.lead,
@@ -87,35 +121,51 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
         (it) =>
           it.title.toLowerCase().includes(q) ||
           it.subtitle.toLowerCase().includes(q) ||
-          it.jointShort.toLowerCase().includes(q) ||
+          it.systemLabel.toLowerCase().includes(q) ||
           it.badge.toLowerCase().includes(q)
       )
       .slice(0, 8);
   }, [quickIndex, query]);
 
+  const showInteractiveMskJoints =
+    (selectedSystem === 'all' || selectedSystem === 'msk') &&
+    (selectedModality === 'all' || selectedModality === 'MRI');
+
+  const filteredSubspecialty = useMemo(() => {
+    return SUBSPECIALTY_MODULES.filter((mod) => {
+      if (selectedSystem !== 'all' && mod.organSystem !== selectedSystem) return false;
+      if (selectedModality !== 'all' && !mod.modalities.includes(selectedModality)) return false;
+      return true;
+    });
+  }, [selectedSystem, selectedModality]);
+
+  const countForSystem = (sysId: OrganSystemId) => {
+    const base = SUBSPECIALTY_MODULES.filter((m) => m.organSystem === sysId).length;
+    return sysId === 'msk' ? base + joints.length : base;
+  };
+
   const scrollToLibrary = () => {
-    document.getElementById('msk-modules-gallery')?.scrollIntoView({ behavior: 'smooth' });
+    document.getElementById('atlas-curriculum-gallery')?.scrollIntoView({ behavior: 'smooth' });
   };
 
   return (
     <div className="mc-landing-page">
-      {/* Subtle architectural grid & ambient radial light */}
       <div className="mc-landing-grid-bg" aria-hidden="true" />
 
       <div className="mc-landing-container">
         {/* Museum Editorial Hero */}
         <header className="mc-hero">
           <div className="mc-hero-copy">
-            <span className="mc-eyebrow">MUSCULOSKELETAL 3.0T MRI &amp; 3D ATLAS</span>
+            <span className="mc-eyebrow">MULTI-MODALITY RADIOLOGY ATLAS · 10 ORGAN SYSTEMS</span>
             <h1 className="mc-hero-display">
-              Real 3T MRI <em>meets</em>
+              First Principles <em>to</em>
               <br />
-              Interactive 3D Anatomy
+              Consultant Mastery
             </h1>
             <p className="mc-hero-lead">
-              Narrated interactive masterclasses pairing real de-identified multi-sequence 3.0T MRI
-              stacks with sculptural 3D dissections, synchronized anatomical pins, and board-style
-              active recall — all six major joints open today.
+              Narrated interactive masterclasses uniting real 3.0T MRI stacks &amp; sculptural 3D
+              dissections with multi-modality CT, HRCT, CTA, X-Ray, and Ultrasound modules across
+              all ten radiology subspecialties.
             </p>
 
             <div className="mc-hero-actions">
@@ -131,34 +181,32 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
               <button
                 type="button"
                 className="mc-btn-glass"
-                onClick={() =>
-                  onLaunchJointMode('ankle', 'masterclass', { autoPlay: true })
-                }
+                onClick={() => onLaunchJointMode('ankle', 'masterclass', { autoPlay: true })}
               >
                 <Play size={13} fill="currentColor" />
                 <span>Play Narrated Tour</span>
               </button>
 
               <button type="button" className="mc-btn-subtle" onClick={scrollToLibrary}>
-                <span>Browse All 6 Modules</span>
+                <span>Browse All {totalOpenModules} Modules</span>
               </button>
             </div>
 
             <div className="mc-hero-proof" aria-label="Platform capabilities">
               <span>
-                <strong>6</strong> Open MSK Modules
+                <strong>10</strong> Organ Systems
               </span>
               <span className="mc-dot">·</span>
               <span>
-                <strong>37</strong> Real 3T MRI Sequences
+                <strong>{totalOpenModules}</strong> Open Modules
               </span>
               <span className="mc-dot">·</span>
               <span>
-                <strong>Studio</strong> Physician Voiceover
+                <strong>6</strong> Modalities (MRI / CT / HRCT / CTA / XR / US)
               </span>
               <span className="mc-dot">·</span>
               <span>
-                <strong>Zero</strong> Scanner Wait
+                <strong>Studio</strong> Voiceover
               </span>
             </div>
           </div>
@@ -184,7 +232,7 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
             />
             <div className="mc-cover-vignette" />
             <div className="mc-cover-top-badges">
-              <span className="mc-pill-open">FLAGSHIP · OPEN</span>
+              <span className="mc-pill-open">FLAGSHIP · 3D + 3T MRI</span>
               <span className="mc-pill-audio">
                 <Headphones size={11} />
                 <span>12 Narrated Slides</span>
@@ -205,17 +253,17 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
           </div>
         </header>
 
-        {/* 6 Open-Now Museum Module Gallery */}
+        {/* 10-System Organ Classification & Modality Filter Gallery */}
         <section
-          id="msk-modules-gallery"
+          id="atlas-curriculum-gallery"
           className="mc-gallery-section"
           aria-labelledby="mc-gallery-heading"
         >
           <div className="mc-section-head">
             <div>
-              <span className="mc-eyebrow">CURATED MSK LIBRARY</span>
+              <span className="mc-eyebrow">SYSTEMATIC ORGAN-SYSTEM CURRICULUM</span>
               <h2 id="mc-gallery-heading" className="mc-section-title">
-                Six Appendicular Modules — <em>All Open Now</em>
+                Ten Subspecialties — <em>{totalOpenModules} Modules Open Now</em>
               </h2>
             </div>
 
@@ -225,8 +273,8 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Jump to pathology or chapter (e.g., ATFL, ACL, SLAP, TFCC)…"
-                aria-label="Search modules, pathologies, and chapters"
+                placeholder="Search ASPECTS, UIP, LI-RADS, Bosniak, BI-RADS, PI-RADS, ATFL…"
+                aria-label="Search modules, pathologies, and grading systems"
               />
             </div>
           </div>
@@ -238,16 +286,20 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
                   key={item.key}
                   type="button"
                   className="mc-quick-item"
-                  onClick={() =>
-                    onLaunchJointMode(item.jointId, item.launchMode, {
-                      moduleId: item.moduleId,
-                      chapterId: item.chapterId,
-                    })
-                  }
+                  onClick={() => {
+                    if (item.kind === 'subspecialty' && item.curriculumId) {
+                      onLaunchSubspecialty(item.curriculumId);
+                    } else if (item.jointId && item.launchMode) {
+                      onLaunchJointMode(item.jointId, item.launchMode, {
+                        moduleId: item.moduleId,
+                        chapterId: item.chapterId,
+                      });
+                    }
+                  }}
                 >
                   <div className="mc-quick-top">
                     <span className="mc-quick-badge">{item.badge}</span>
-                    <span className="mc-quick-joint">{item.jointShort}</span>
+                    <span className="mc-quick-joint">{item.systemLabel}</span>
                   </div>
                   <div className="mc-quick-title">{item.title}</div>
                   <div className="mc-quick-sub">{item.subtitle}</div>
@@ -256,38 +308,143 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
             </div>
           )}
 
+          {/* Organ System Tabs */}
+          <div className="mc-filter-bar" role="tablist" aria-label="Filter by organ system">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedSystem === 'all'}
+              className={`mc-system-tab ${selectedSystem === 'all' ? 'is-active' : ''}`}
+              onClick={() => setSelectedSystem('all')}
+            >
+              <span>All Systems</span>
+              <span className="mc-tab-count">{totalOpenModules}</span>
+            </button>
+            {ORGAN_SYSTEMS.map((sys) => (
+              <button
+                key={sys.id}
+                type="button"
+                role="tab"
+                aria-selected={selectedSystem === sys.id}
+                className={`mc-system-tab ${selectedSystem === sys.id ? 'is-active' : ''}`}
+                onClick={() => setSelectedSystem(sys.id)}
+              >
+                <span>{sys.shortLabel}</span>
+                <span className="mc-tab-count">{countForSystem(sys.id)}</span>
+              </button>
+            ))}
+          </div>
+
+          {/* Modality Filter Pills */}
+          <div className="mc-modality-bar" aria-label="Filter by imaging modality">
+            <span className="mc-modality-label">MODALITY:</span>
+            <button
+              type="button"
+              className={`mc-modality-pill ${selectedModality === 'all' ? 'is-active' : ''}`}
+              onClick={() => setSelectedModality('all')}
+            >
+              All Modalities
+            </button>
+            {ALL_MODALITIES.map((mod) => (
+              <button
+                key={mod}
+                type="button"
+                className={`mc-modality-pill ${selectedModality === mod ? 'is-active' : ''}`}
+                onClick={() => setSelectedModality(mod)}
+              >
+                {mod}
+              </button>
+            ))}
+          </div>
+
+          {/* Unified Museum Card Grid */}
           <div className="mc-modules-grid">
-            {joints.map((joint) => {
-              const deck = getMasterclassDeck(joint.id);
-              const deckTitle = `${deck.titlePrefix}${deck.titleItalic}`;
-              const isFlagship = joint.id === 'ankle';
+            {showInteractiveMskJoints &&
+              joints.map((joint) => {
+                const deck = getMasterclassDeck(joint.id);
+                const deckTitle = `${deck.titlePrefix}${deck.titleItalic}`;
+                const isFlagship = joint.id === 'ankle';
+                return (
+                  <article
+                    key={joint.id}
+                    role="link"
+                    tabIndex={0}
+                    aria-label={`Open ${deckTitle} (${joint.shortName}) module`}
+                    className={`mc-module-card ${isFlagship ? 'is-flagship' : ''}`}
+                    onClick={() => onLaunchJointMode(joint.id, 'module-overview')}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onLaunchJointMode(joint.id, 'module-overview');
+                      }
+                    }}
+                  >
+                    <div className="mc-card-media">
+                      <img
+                        src={joint.previewPlateSrc}
+                        alt={`${joint.shortName} 3T MRI clinical plate`}
+                        className="mc-card-img"
+                        loading="lazy"
+                      />
+                      <div className="mc-card-vignette" />
+                      <div className="mc-card-badges">
+                        <span className={`mc-pill-open ${isFlagship ? 'is-gold' : ''}`}>
+                          {isFlagship ? 'FLAGSHIP · 3D + 3T' : '3D + 3T MRI'}
+                        </span>
+                        <span className="mc-pill-audio">
+                          <Headphones size={10} />
+                          <span>Audio</span>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="mc-card-body">
+                      <span className="mc-card-kicker">{deck.regionLabel} · 3.0T MRI</span>
+                      <h3 className="mc-card-title">
+                        {deck.titlePrefix}
+                        <em>{deck.titleItalic}</em>
+                      </h3>
+                      <p className="mc-card-sub">{deck.subtitle}</p>
+                      <div className="mc-card-footer">
+                        <span>
+                          {deck.slides.length} slides · {deck.sequenceCount} real 3T seq
+                        </span>
+                        <span className="mc-card-enter">
+                          Open <ArrowRight size={13} />
+                        </span>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+
+            {filteredSubspecialty.map((mod) => {
+              const fullTitle = `${mod.titlePrefix}${mod.titleItalic}`;
               return (
                 <article
-                  key={joint.id}
+                  key={mod.id}
                   role="link"
                   tabIndex={0}
-                  aria-label={`Open ${deckTitle} (${joint.shortName}) module`}
-                  className={`mc-module-card ${isFlagship ? 'is-flagship' : ''}`}
-                  onClick={() => onLaunchJointMode(joint.id, 'module-overview')}
+                  aria-label={`Open ${fullTitle} module`}
+                  className="mc-module-card"
+                  onClick={() => onLaunchSubspecialty(mod.id)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
                       e.preventDefault();
-                      onLaunchJointMode(joint.id, 'module-overview');
+                      onLaunchSubspecialty(mod.id);
                     }
                   }}
                 >
                   <div className="mc-card-media">
                     <img
-                      src={joint.previewPlateSrc}
-                      alt={`${joint.shortName} 3T MRI clinical plate`}
+                      src={mod.coverImage}
+                      alt={`${fullTitle} clinical case`}
                       className="mc-card-img"
                       loading="lazy"
                     />
                     <div className="mc-card-vignette" />
                     <div className="mc-card-badges">
-                      <span className={`mc-pill-open ${isFlagship ? 'is-gold' : ''}`}>
-                        {isFlagship ? 'FLAGSHIP' : 'OPEN'}
-                      </span>
+                      <span className="mc-pill-open">{mod.modalities.join(' · ')}</span>
                       <span className="mc-pill-audio">
                         <Headphones size={10} />
                         <span>Audio</span>
@@ -296,14 +453,15 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
                   </div>
 
                   <div className="mc-card-body">
-                    <span className="mc-card-kicker">{deck.regionLabel} · 3.0T MRI</span>
+                    <span className="mc-card-kicker">{mod.regionLabel}</span>
                     <h3 className="mc-card-title">
-                      {deck.titlePrefix}<em>{deck.titleItalic}</em>
+                      {mod.titlePrefix}
+                      <em>{mod.titleItalic}</em>
                     </h3>
-                    <p className="mc-card-sub">{deck.subtitle}</p>
+                    <p className="mc-card-sub">{mod.subtitle}</p>
                     <div className="mc-card-footer">
                       <span>
-                        {deck.slides.length} slides · {deck.sequenceCount} real 3T seq
+                        {mod.slides.length} chapters · {mod.durationLabel} · Grading + Dictation
                       </span>
                       <span className="mc-card-enter">
                         Open <ArrowRight size={13} />
@@ -314,6 +472,22 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
               );
             })}
           </div>
+
+          {!showInteractiveMskJoints && filteredSubspecialty.length === 0 && (
+            <div className="mc-empty-filter">
+              <p>No modules match this Organ System + Modality combination yet.</p>
+              <button
+                type="button"
+                className="mc-btn-glass"
+                onClick={() => {
+                  setSelectedSystem('all');
+                  setSelectedModality('all');
+                }}
+              >
+                Reset Filters
+              </button>
+            </div>
+          )}
         </section>
 
         {/* Quiet Editorial Value Strip */}
@@ -322,24 +496,24 @@ export function LandingHomePage({ joints, onLaunchJointMode }: LandingHomePagePr
             <Headphones size={17} />
             <h3>Narrated Physician Walkthroughs</h3>
             <p>
-              Every chapter includes synchronized studio narration, captions, and automated
-              3D/MRI framing so you can learn hands-free or scrub manually at any moment.
+              Every chapter includes synchronized studio narration, captions, and structured
+              first-principles frameworks built for registrars, residents, fellows, and consultants.
             </p>
           </div>
           <div className="mc-pillar">
             <Layers2 size={17} />
-            <h3>Real De-Identified 3T Stacks</h3>
+            <h3>Real Multi-Modality Clinical Cases</h3>
             <p>
-              Scroll genuine multi-sequence clinical 3.0T MRI datasets with live Window/Level,
-              zoom, and synchronized anatomical labels — zero synthetic cartoons, zero PHI.
+              Inspect verified de-identified 3.0T MRI stacks, HRCT, CTA, Digital Mammography,
+              Ultrasound, and Trauma CT with live zoom, contrast windowing, and zero PHI.
             </p>
           </div>
           <div className="mc-pillar">
             <Sparkles size={17} />
-            <h3>Built for the Reading Room</h3>
+            <h3>Grading Matrices &amp; Dictation</h3>
             <p>
-              From structured dictation checklists to fullscreen lecture mode and board-style
-              active recall cases, every module opens in under a second.
+              From interactive ASPECTS, UIP, LI-RADS, Bosniak v2019, BI-RADS, PI-RADS, and AAST
+              matrices to 1-click copyable structured dictations and board-style active recall.
             </p>
           </div>
         </section>

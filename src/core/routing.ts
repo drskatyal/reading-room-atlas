@@ -41,6 +41,8 @@ export function modeToSlug(mode: Exclude<AppWorkspaceMode, 'landing'>): string {
       return 'overview';
     case 'masterclass':
       return 'learn';
+    case 'subspecialty':
+      return 'curriculum';
     case 'fullscreen-3d':
       return '3d';
     case 'pathology':
@@ -58,7 +60,13 @@ export function modeToSlug(mode: Exclude<AppWorkspaceMode, 'landing'>): string {
 export function parseRoute(
   pathname: string,
   search = ''
-): { jointId: JointId; mode: AppWorkspaceMode; moduleParam?: string; slideParam?: string } {
+): {
+  jointId: JointId;
+  mode: AppWorkspaceMode;
+  moduleParam?: string;
+  slideParam?: string;
+  curriculumId?: string;
+} {
   const clean = pathname.toLowerCase().replace(/\/+$/, '') || '/';
   const params = new URLSearchParams(search);
   const rawMod = params.get('module');
@@ -74,6 +82,16 @@ export function parseRoute(
   }
 
   const [first, second, third] = parts;
+
+  // Multi-organ subspecialty module player: /curriculum/<curriculumId> or /curriculum/<curriculumId>/<slideId>
+  if (first === 'curriculum' && second) {
+    return {
+      jointId: 'ankle',
+      mode: 'subspecialty',
+      curriculumId: second,
+      slideParam: third,
+    };
+  }
 
   // Editorial module overview: /modules/<joint>
   if (first === 'modules' && second && isJointId(second)) {
@@ -128,9 +146,15 @@ export function buildRoute(
   jointId: JointId,
   mode: AppWorkspaceMode,
   moduleId?: string,
-  slideId?: string
+  slideId?: string,
+  curriculumId?: string
 ): string {
   if (mode === 'landing') return '/';
+  if (mode === 'subspecialty' && curriculumId) {
+    return slideId && slideId.trim().length > 0
+      ? `/curriculum/${encodeURIComponent(curriculumId)}/${encodeURIComponent(slideId.trim())}`
+      : `/curriculum/${encodeURIComponent(curriculumId)}`;
+  }
   if (mode === 'module-overview') return `/modules/${jointId}`;
   if (mode === 'masterclass') {
     return slideId && slideId.trim().length > 0

@@ -45,10 +45,25 @@ export type ThemeMode = 'darkroom' | 'monograph';
 
 export type LayerSelectMode = 'multiple' | 'single';
 
+export type OrganSystemId =
+  | 'msk'
+  | 'neuro'
+  | 'head-neck'
+  | 'chest'
+  | 'abdomen'
+  | 'cardiac'
+  | 'breast'
+  | 'pediatrics'
+  | 'pelvis'
+  | 'emergency';
+
+export type ModalityTag = 'MRI' | 'CT' | 'CTA' | 'HRCT' | 'X-Ray' | 'Ultrasound';
+
 export type AppWorkspaceMode =
   | 'landing'
   | 'module-overview'
   | 'masterclass'
+  | 'subspecialty'
   | 'anatomy'
   | 'fullscreen-3d'
   | 'pathology'

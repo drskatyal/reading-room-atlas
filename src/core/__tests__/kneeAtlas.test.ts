@@ -16,6 +16,7 @@ import {
 } from '../../data/anatomyAndReportingData';
 import { ALL_JOINT_ATLASES, ANKLE_ATLAS } from '../../data/joints';
 import { ORDERED_MASTERCLASS_DECKS } from '../../data/masterclassDecks';
+import { ORGAN_SYSTEMS, SUBSPECIALTY_MODULES } from '../../data/subspecialtyCurriculum';
 import {
   buildKneeFellowshipReport,
   KNEE_MODULES,
@@ -392,6 +393,66 @@ describe('ReadingRoom Multi-Joint 3T Atlas & Platform Suite', () => {
           fs.statSync(mp3Path).size,
           `Voiceover MP3 truncated or empty: ${mp3Path}`
         ).toBeGreaterThan(15_000);
+      }
+    }
+  });
+
+  it('validates all 10 organ systems, 14 multi-modality subspecialty modules, routes, clinical images, and 56 studio voiceovers', () => {
+    expect(ORGAN_SYSTEMS).toHaveLength(10);
+    expect(SUBSPECIALTY_MODULES.length).toBeGreaterThanOrEqual(14);
+
+    // Every organ system must have at least 1 open module
+    for (const sys of ORGAN_SYSTEMS) {
+      const count = SUBSPECIALTY_MODULES.filter((m) => m.organSystem === sys.id).length;
+      expect(count, `Organ system ${sys.id} has no subspecialty modules`).toBeGreaterThanOrEqual(1);
+    }
+
+    // Curriculum route round-trip
+    expect(parseRoute('/curriculum/chest-hrct-ild')).toEqual({
+      jointId: 'ankle',
+      mode: 'subspecialty',
+      curriculumId: 'chest-hrct-ild',
+      slideParam: undefined,
+    });
+    expect(parseRoute('/curriculum/emerg-trauma-aast/grading')).toEqual({
+      jointId: 'ankle',
+      mode: 'subspecialty',
+      curriculumId: 'emerg-trauma-aast',
+      slideParam: 'grading',
+    });
+    expect(buildRoute('ankle', 'subspecialty', undefined, 'report', 'neuro-acute-stroke')).toBe(
+      '/curriculum/neuro-acute-stroke/report'
+    );
+
+    const forbidden = /radiology\s*assistant|radsource|radiopaedia|\btotalsegmentator\b|\btcia\b|thereadingroomrad/i;
+
+    for (const mod of SUBSPECIALTY_MODULES) {
+      expect(mod.modalities.length).toBeGreaterThanOrEqual(1);
+      expect(mod.slides.length).toBeGreaterThanOrEqual(4);
+      expect(mod.gradingMatrix.stages.length).toBeGreaterThanOrEqual(4);
+      expect(mod.quizCases.length).toBeGreaterThanOrEqual(2);
+      expect(mod.dictationTemplate.rawText.length).toBeGreaterThan(40);
+
+      // Verify cover image on disk
+      const coverPath = path.join(PUBLIC_ROOT, mod.coverImage.replace(/^\//, ''));
+      expect(fs.existsSync(coverPath), `Missing cover image: ${coverPath}`).toBe(true);
+      expect(fs.statSync(coverPath).size, `Cover image too small: ${coverPath}`).toBeGreaterThan(15_000);
+
+      // Verify all strings have zero forbidden attribution
+      for (const s of collectAllStrings(mod)) {
+        expect(s, `Forbidden attribution in ${mod.id}: ${s.slice(0, 120)}`).not.toMatch(forbidden);
+      }
+
+      // Verify every slide's audio MP3 and case image exist on disk
+      for (const slide of mod.slides) {
+        const mp3Path = path.join(PUBLIC_ROOT, slide.audioUrl.replace(/^\//, ''));
+        expect(fs.existsSync(mp3Path), `Missing curriculum MP3: ${mp3Path}`).toBe(true);
+        expect(fs.statSync(mp3Path).size, `Truncated curriculum MP3: ${mp3Path}`).toBeGreaterThan(15_000);
+
+        if (slide.caseImage) {
+          const imgPath = path.join(PUBLIC_ROOT, slide.caseImage.replace(/^\//, ''));
+          expect(fs.existsSync(imgPath), `Missing slide case image: ${imgPath}`).toBe(true);
+        }
       }
     }
   });

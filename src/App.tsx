@@ -10,11 +10,17 @@ import { ModuleOverviewPage } from './components/ModuleOverviewPage';
 import { MriReportingGuidePage } from './components/MriReportingGuidePage';
 import { PathologyCaseMriPanel } from './components/PathologyCaseMriPanel';
 import { PathologySidebar } from './components/PathologySidebar';
+import { SubspecialtyModulePlayer } from './components/SubspecialtyModulePlayer';
 import { TopModuleBar } from './components/TopModuleBar';
 import { computeKneeKinematics } from './core/coordinates';
 import { buildRoute, parseRoute } from './core/routing';
 import { ALL_JOINT_ATLASES, getJointAtlas } from './data/joints';
 import { getMasterclassDeck, type MasterclassDeck } from './data/masterclassDecks';
+import {
+  SUBSPECIALTY_MODULES,
+  getOrganSystemMeta,
+  getSubspecialtyModule,
+} from './data/subspecialtyCurriculum';
 import type {
   AnatomyLandmarkItem,
   AppWorkspaceMode,
@@ -204,6 +210,27 @@ export function App() {
   const [mcCompareNormal, setMcCompareNormal] = useState(false);
   const [mcStageFocus, setMcStageFocus] = useState<'split' | '3d' | 'mri'>('split');
 
+  // Multi-organ subspecialty module state
+  const [curriculumId, setCurriculumId] = useState<string>(
+    initialRoute.curriculumId ?? SUBSPECIALTY_MODULES[0].id
+  );
+  const [subspecialtySlideIndex, setSubspecialtySlideIndex] = useState<number>(() => {
+    if (initialRoute.mode === 'subspecialty' && initialRoute.curriculumId) {
+      const m = getSubspecialtyModule(initialRoute.curriculumId) ?? SUBSPECIALTY_MODULES[0];
+      if (initialRoute.slideParam) {
+        const idx = m.slides.findIndex((s) => s.id === initialRoute.slideParam);
+        if (idx >= 0) return idx;
+      }
+    }
+    return 0;
+  });
+  const [subspecAutoPlay, setSubspecAutoPlay] = useState(false);
+
+  const activeSubspecialty = useMemo(
+    () => getSubspecialtyModule(curriculumId) ?? SUBSPECIALTY_MODULES[0],
+    [curriculumId]
+  );
+
   // Fetch per-joint landmarks JSON whenever active joint changes
   useEffect(() => {
     let cancelled = false;
@@ -233,7 +260,9 @@ export function App() {
 
   useEffect(() => {
     if (workspaceMode === 'landing') {
-      document.title = 'ReadingRoom Atlas — 6-Joint 3D & 3T MSK MRI Platform';
+      document.title = 'ReadingRoom Atlas — 10-System Multi-Modality Radiology Platform';
+    } else if (workspaceMode === 'subspecialty') {
+      document.title = `${activeSubspecialty.titlePrefix}${activeSubspecialty.titleItalic} — ReadingRoom Atlas`;
     } else if (workspaceMode === 'module-overview' || workspaceMode === 'masterclass') {
       document.title = `${activeDeck.titlePrefix}${activeDeck.titleItalic} (${jointDef.shortName}) — ReadingRoom Atlas`;
     } else if (workspaceMode === 'report-guide') {
@@ -241,7 +270,15 @@ export function App() {
     } else {
       document.title = `${jointDef.name} — ReadingRoom Atlas`;
     }
-  }, [workspaceMode, jointDef.name, jointDef.shortName, activeDeck.titlePrefix, activeDeck.titleItalic]);
+  }, [
+    workspaceMode,
+    jointDef.name,
+    jointDef.shortName,
+    activeDeck.titlePrefix,
+    activeDeck.titleItalic,
+    activeSubspecialty.titlePrefix,
+    activeSubspecialty.titleItalic,
+  ]);
 
   const firstPathologyModule = useMemo(
     () => jointDef.modules.find((m) => m.category === 'pathology') ?? jointDef.modules[0],
@@ -272,14 +309,16 @@ export function App() {
       mode: AppWorkspaceMode,
       modId?: string,
       skipPush = false,
-      slideId?: string
+      slideId?: string,
+      currId?: string
     ) => {
       if (skipPush || typeof window === 'undefined') return;
       const nextUrl = buildRoute(
         jId,
         mode,
         mode === 'pathology' ? modId : undefined,
-        mode === 'masterclass' ? slideId : undefined
+        mode === 'masterclass' || mode === 'subspecialty' ? slideId : undefined,
+        mode === 'subspecialty' ? currId : undefined
       );
       const currentUrl = `${window.location.pathname}${window.location.search}`;
       if (currentUrl !== nextUrl) {
@@ -648,9 +687,39 @@ export function App() {
     [workspaceMode, switchJointAndMode]
   );
 
+  const launchSubspecialty = useCallback(
+    (nextCurriculumId: string, slideId?: string, autoPlay = false, skipPush = false) => {
+      const mod = getSubspecialtyModule(nextCurriculumId) ?? SUBSPECIALTY_MODULES[0];
+      const idx = slideId ? Math.max(0, mod.slides.findIndex((s) => s.id === slideId)) : 0;
+      setCurriculumId(mod.id);
+      setSubspecialtySlideIndex(idx);
+      setSubspecAutoPlay(autoPlay);
+      setWorkspaceMode('subspecialty');
+      setIsNarrating(false);
+      pushRoute(jointId, 'subspecialty', undefined, skipPush, mod.slides[idx]?.id, mod.id);
+    },
+    [jointId, pushRoute]
+  );
+
+  const handleSelectSubspecialtySlide = useCallback(
+    (nextIdx: number) => {
+      const clamped = Math.max(0, Math.min(activeSubspecialty.slides.length - 1, nextIdx));
+      setSubspecialtySlideIndex(clamped);
+      const nextSlide = activeSubspecialty.slides[clamped];
+      if (nextSlide) {
+        pushRoute(jointId, 'subspecialty', undefined, false, nextSlide.id, activeSubspecialty.id);
+      }
+    },
+    [activeSubspecialty, jointId, pushRoute]
+  );
+
   useEffect(() => {
     const onPopState = () => {
       const r = parseRoute(window.location.pathname, window.location.search);
+      if (r.mode === 'subspecialty' && r.curriculumId) {
+        launchSubspecialty(r.curriculumId, r.slideParam, false, true);
+        return;
+      }
       switchJointAndMode(r.jointId, r.mode, {
         moduleId: r.moduleParam,
         slideId: r.slideParam,
@@ -659,7 +728,7 @@ export function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [switchJointAndMode]);
+  }, [switchJointAndMode, launchSubspecialty]);
 
   const handleJumpFromGuide = useCallback(
     (targetMode: 'anatomy' | 'pathology', targetModId?: ModuleId, targetStruct?: StructureId) => {
@@ -681,7 +750,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (workspaceMode === 'masterclass') return;
+      if (workspaceMode === 'masterclass' || workspaceMode === 'subspecialty') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const key = e.key.toLowerCase();
@@ -763,8 +832,10 @@ export function App() {
   const isLanding = workspaceMode === 'landing';
   const isModuleOverview = workspaceMode === 'module-overview';
   const isMasterclass = workspaceMode === 'masterclass';
+  const isSubspecialty = workspaceMode === 'subspecialty';
   const isGuidePage = workspaceMode === 'report-guide';
-  const isWorkstationHidden = isLanding || isModuleOverview || isMasterclass || isGuidePage;
+  const isWorkstationHidden =
+    isLanding || isModuleOverview || isMasterclass || isSubspecialty || isGuidePage;
   const isFullScreen3D = workspaceMode === 'fullscreen-3d';
   const hasLeftSidebar =
     workspaceMode === 'anatomy' || workspaceMode === 'pathology' || workspaceMode === 'quiz';
@@ -785,7 +856,7 @@ export function App() {
 
   return (
     <div className="atlas-shell">
-      {!isMasterclass && (
+      {!isMasterclass && !isSubspecialty && (
         <TopModuleBar
           activeJoint={jointDef}
           joints={ALL_JOINT_ATLASES}
@@ -804,8 +875,22 @@ export function App() {
             onLaunchJointMode={(targetJoint, targetMode, opts) =>
               switchJointAndMode(targetJoint, targetMode, opts)
             }
+            onLaunchSubspecialty={(currId, slideId, autoPlay) =>
+              launchSubspecialty(currId, slideId, autoPlay)
+            }
           />
         </main>
+      )}
+
+      {isSubspecialty && (
+        <SubspecialtyModulePlayer
+          moduleDef={activeSubspecialty}
+          systemMeta={getOrganSystemMeta(activeSubspecialty.organSystem)}
+          slideIndex={subspecialtySlideIndex}
+          onSelectSlide={handleSelectSubspecialtySlide}
+          onExitToLibrary={() => switchJointAndMode(jointId, 'landing')}
+          autoPlayOnMount={subspecAutoPlay}
+        />
       )}
 
       {isModuleOverview && (
