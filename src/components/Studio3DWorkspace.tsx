@@ -81,7 +81,14 @@ function Studio3DViewport({
   onRemoveCompare,
 }: ViewportProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
   const builtRef = useRef<BuiltStudioScene | null>(null);
+  const springRef = useRef({
+    disp: displaced ? 1 : 0,
+    dispVel: 0,
+    expl: exploded ? 1 : 0,
+    explVel: 0,
+  });
   const [pins, setPins] = useState<ProjectedPin[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -92,13 +99,14 @@ function Studio3DViewport({
     colorFragments,
     showNeighbors,
     showPins,
+    studioId,
   });
   useEffect(() => {
-    stateRef.current = { displaced, exploded, xray, colorFragments, showNeighbors, showPins };
+    stateRef.current = { displaced, exploded, xray, colorFragments, showNeighbors, showPins, studioId };
     if (builtRef.current) {
       applyStudioMaterialState(builtRef.current.parts, { xray, colorFragments, showNeighbors });
     }
-  }, [displaced, exploded, xray, colorFragments, showNeighbors, showPins]);
+  }, [displaced, exploded, xray, colorFragments, showNeighbors, showPins, studioId]);
 
   const camTargetRef = useRef<{ pos: THREE.Vector3; target: THREE.Vector3; active: boolean }>({
     pos: new THREE.Vector3(...cameraView.pos),
@@ -114,42 +122,49 @@ function Studio3DViewport({
     };
   }, [cameraView, cameraTrigger]);
 
+  // Persistent WebGL renderer & OrbitControls (NEVER destroyed when switching types I–VI!)
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     let disposed = false;
 
     const scene = new THREE.Scene();
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    sceneRef.current = scene;
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      powerPreference: 'high-performance',
+    });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 1.14;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
-    const camera = new THREE.PerspectiveCamera(36, 1, 0.05, 80);
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.05, 80);
     camera.position.set(...cameraView.pos);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.08;
-    controls.minDistance = 1.8;
-    controls.maxDistance = 12;
+    controls.dampingFactor = 0.075;
+    controls.minDistance = 1.6;
+    controls.maxDistance = 14;
     controls.target.set(...cameraView.target);
     controls.addEventListener('start', () => {
       camTargetRef.current.active = false;
     });
 
-    // Museum Darkroom 3-Point Studio Lighting
-    scene.add(new THREE.HemisphereLight('#c8dcf8', '#151c30', 0.95));
-    const keyLight = new THREE.DirectionalLight('#fff6e5', 1.65);
-    keyLight.position.set(4.5, 6.5, 5.5);
+    // Studio 3-Point + Soft Hemisphere Lighting
+    scene.add(new THREE.HemisphereLight('#d6e6ff', '#161e34', 1.05));
+    const keyLight = new THREE.DirectionalLight('#fff7ea', 1.75);
+    keyLight.position.set(4.8, 6.8, 5.5);
     scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight('#6ea8fe', 0.85);
-    rimLight.position.set(-5, 3, -5);
+    const rimLight = new THREE.DirectionalLight('#7bb4ff', 0.92);
+    rimLight.position.set(-5.2, 3.2, -5.0);
     scene.add(rimLight);
-    const fillLight = new THREE.DirectionalLight('#f4d8a8', 0.42);
-    fillLight.position.set(-3, -3, 4);
+    const fillLight = new THREE.DirectionalLight('#f4d8a8', 0.45);
+    fillLight.position.set(-3.2, -3.0, 4.2);
     scene.add(fillLight);
 
     const resize = () => {
@@ -163,30 +178,9 @@ function Studio3DViewport({
     const ro = new ResizeObserver(resize);
     ro.observe(host);
 
-    setLoading(true);
-    buildStudio3DScene(studioId, typeId)
-      .then((built) => {
-        if (disposed) {
-          built.dispose();
-          return;
-        }
-        builtRef.current = built;
-        scene.add(built.root);
-        applyStudioMaterialState(built.parts, {
-          xray: stateRef.current.xray,
-          colorFragments: stateRef.current.colorFragments,
-          showNeighbors: stateRef.current.showNeighbors,
-        });
-        setLoading(false);
-      })
-      .catch(() => {
-        if (!disposed) setLoading(false);
-      });
-
-    let dispFactor = stateRef.current.displaced ? 1 : 0;
-    let explFactor = stateRef.current.exploded ? 1 : 0;
     let rafId = 0;
     let frameCount = 0;
+    let lastTime = performance.now();
     const tmpPos = new THREE.Vector3();
     const tmpScale = new THREE.Vector3();
     const tmpWorld = new THREE.Vector3();
@@ -194,20 +188,34 @@ function Studio3DViewport({
     const baseQuat = new THREE.Quaternion();
     const targetQuat = new THREE.Quaternion();
 
-    const animate = () => {
+    const animate = (now: number) => {
       if (disposed) return;
       rafId = window.requestAnimationFrame(animate);
 
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      lastTime = now;
+
       const st = stateRef.current;
-      dispFactor += ((st.displaced ? 1 : 0) - dispFactor) * 0.11;
-      explFactor += ((st.exploded ? 1 : 0) - explFactor) * 0.11;
+      const sp = springRef.current;
+
+      // Critically-damped spring physics (stiffness = 120, damping = 19) for tactile physical motion
+      const dispTarget = st.displaced ? 1 : 0;
+      const explTarget = st.exploded ? 1 : 0;
+      const k = 120;
+      const d = 19;
+
+      sp.dispVel += ((dispTarget - sp.disp) * k - sp.dispVel * d) * dt;
+      sp.disp += sp.dispVel * dt;
+      sp.explVel += ((explTarget - sp.expl) * k - sp.explVel * d) * dt;
+      sp.expl += sp.explVel * dt;
 
       if (camTargetRef.current.active) {
-        camera.position.lerp(camTargetRef.current.pos, 0.1);
-        controls.target.lerp(camTargetRef.current.target, 0.1);
+        const camAlpha = 1 - Math.exp(-8.5 * dt);
+        camera.position.lerp(camTargetRef.current.pos, camAlpha);
+        controls.target.lerp(camTargetRef.current.target, camAlpha);
         if (
-          camera.position.distanceTo(camTargetRef.current.pos) < 0.02 &&
-          controls.target.distanceTo(camTargetRef.current.target) < 0.02
+          camera.position.distanceTo(camTargetRef.current.pos) < 0.015 &&
+          controls.target.distanceTo(camTargetRef.current.target) < 0.015
         ) {
           camTargetRef.current.active = false;
         }
@@ -216,15 +224,15 @@ function Studio3DViewport({
       const built = builtRef.current;
       if (built) {
         for (const p of built.parts) {
-          tmpPos.copy(p.basePos).lerp(p.displacedPos, dispFactor);
-          tmpPos.addScaledVector(p.explodePos, explFactor);
+          tmpPos.copy(p.basePos).lerp(p.displacedPos, sp.disp);
+          tmpPos.addScaledVector(p.explodePos, sp.expl);
           p.group.position.copy(tmpPos);
 
           targetQuat.setFromEuler(p.displacedRot);
-          tmpQuat.copy(baseQuat).slerp(targetQuat, dispFactor);
+          tmpQuat.copy(baseQuat).slerp(targetQuat, Math.max(0, Math.min(1.15, sp.disp)));
           p.group.quaternion.copy(tmpQuat);
 
-          tmpScale.set(1, 1, 1).lerp(p.displacedScale, dispFactor);
+          tmpScale.set(1, 1, 1).lerp(p.displacedScale, Math.max(0, Math.min(1.15, sp.disp)));
           p.group.scale.copy(tmpScale);
         }
       }
@@ -248,18 +256,17 @@ function Studio3DViewport({
               Number(Boolean(a.isPathologyAccent || a.pinSublabel))
           );
           for (const p of ordered) {
-            if (p.isNeighbor) continue;
-            if (hasAccents && studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) continue;
+            if (p.isNeighbor || p.isGlassCortex) continue;
+            if (hasAccents && st.studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) continue;
             if (nextPins.length >= 4) break;
             tmpWorld.copy(p.pinLocalPos);
             p.group.localToWorld(tmpWorld);
             tmpWorld.project(camera);
             const sx = (tmpWorld.x * 0.5 + 0.5) * w;
             let sy = (-tmpWorld.y * 0.5 + 0.5) * h;
-            // Vertical de-collision so floating 3D pins never overlap
             for (const existing of nextPins) {
-              if (Math.abs(existing.x - sx) < 170 && Math.abs(existing.y - sy) < 34) {
-                sy = existing.y + (sy >= existing.y ? 36 : -36);
+              if (Math.abs(existing.x - sx) < 175 && Math.abs(existing.y - sy) < 36) {
+                sy = existing.y + (sy >= existing.y ? 38 : -38);
               }
             }
             const visible = tmpWorld.z < 1 && sx > 32 && sx < w - 32 && sy > 52 && sy < h - 32;
@@ -276,7 +283,7 @@ function Studio3DViewport({
         }
       }
     };
-    animate();
+    rafId = window.requestAnimationFrame(animate);
 
     return () => {
       disposed = true;
@@ -285,9 +292,47 @@ function Studio3DViewport({
       controls.dispose();
       builtRef.current?.dispose();
       builtRef.current = null;
+      sceneRef.current = null;
       renderer.dispose();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Swap fracture / pathology group seamlessly on the SAME live WebGL canvas (zero flash!)
+  useEffect(() => {
+    let cancelled = false;
+    const isInitialLoad = !builtRef.current;
+    if (isInitialLoad) setLoading(true);
+
+    buildStudio3DScene(studioId, typeId)
+      .then((built) => {
+        if (cancelled || !sceneRef.current) {
+          built.dispose();
+          return;
+        }
+        if (builtRef.current) {
+          sceneRef.current.remove(builtRef.current.root);
+          builtRef.current.dispose();
+        }
+        builtRef.current = built;
+        sceneRef.current.add(built.root);
+        // Trigger subtle spring entrance from reduced -> displaced when switching types
+        springRef.current.disp = stateRef.current.displaced ? 0.15 : 0;
+        springRef.current.dispVel = 0;
+        applyStudioMaterialState(built.parts, {
+          xray: stateRef.current.xray,
+          colorFragments: stateRef.current.colorFragments,
+          showNeighbors: stateRef.current.showNeighbors,
+        });
+        setLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [studioId, typeId]);
 
   return (

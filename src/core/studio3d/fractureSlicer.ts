@@ -8,9 +8,149 @@ export interface SlicedMeshResult {
 }
 
 /**
+ * Computes orthonormal 2D basis (uAxis, vAxis) on a plane with unit normal `n`.
+ */
+function buildPlaneBasis(n: THREE.Vector3): { u: THREE.Vector3; v: THREE.Vector3 } {
+  const ref = Math.abs(n.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(1, 0, 0);
+  const u = new THREE.Vector3().crossVectors(ref, n).normalize();
+  const v = new THREE.Vector3().crossVectors(n, u).normalize();
+  return { u, v };
+}
+
+/**
+ * Chains unordered 3D intersection segments into clean closed 2D polygon loops
+ * and triangulates them via Earcut (`THREE.ShapeUtils.triangulateShape`) with
+ * proper planar UVs so trabecular cancellous textures render cleanly with ZERO
+ * radial spokes or starburst shading artifacts.
+ */
+function buildEarClippedCap(
+  cutEdges: Array<[THREE.Vector3, THREE.Vector3]>,
+  planeNormal: THREE.Vector3,
+  planeOrigin: THREE.Vector3,
+  flipNormal: boolean
+): THREE.BufferGeometry {
+  if (cutEdges.length < 3) return new THREE.BufferGeometry();
+
+  const { u, v } = buildPlaneBasis(planeNormal);
+  const to2D = (p: THREE.Vector3) => {
+    const d = p.clone().sub(planeOrigin);
+    return new THREE.Vector2(d.dot(u), d.dot(v));
+  };
+
+  // Spatial quantization key to weld matching intersection endpoints
+  const keyOf = (p: THREE.Vector3) =>
+    `${Math.round(p.x * 2000)},${Math.round(p.y * 2000)},${Math.round(p.z * 2000)}`;
+
+  // Build adjacency list
+  const adj = new Map<string, Array<{ nextKey: string; pt: THREE.Vector3 }>>();
+  const ptMap = new Map<string, THREE.Vector3>();
+  for (const [a, b] of cutEdges) {
+    const ka = keyOf(a);
+    const kb = keyOf(b);
+    if (ka === kb) continue;
+    ptMap.set(ka, a);
+    ptMap.set(kb, b);
+    if (!adj.has(ka)) adj.set(ka, []);
+    if (!adj.has(kb)) adj.set(kb, []);
+    adj.get(ka)!.push({ nextKey: kb, pt: b });
+    adj.get(kb)!.push({ nextKey: ka, pt: a });
+  }
+
+  // Trace closed loops
+  const visited = new Set<string>();
+  const loops: THREE.Vector3[][] = [];
+
+  for (const startKey of adj.keys()) {
+    if (visited.has(startKey)) continue;
+    const loop: THREE.Vector3[] = [];
+    let curr = startKey;
+    let prev = '';
+    for (let guard = 0; guard < 5000; guard++) {
+      visited.add(curr);
+      const p = ptMap.get(curr);
+      if (p) loop.push(p);
+      const neighbors = adj.get(curr) ?? [];
+      const nextObj = neighbors.find((nb) => nb.nextKey !== prev && !visited.has(nb.nextKey));
+      if (!nextObj) break;
+      prev = curr;
+      curr = nextObj.nextKey;
+    }
+    if (loop.length >= 3) loops.push(loop);
+  }
+
+  // Fallback: if mesh wasn't watertight enough for closed loop chaining, use convex/angular sort
+  if (loops.length === 0) {
+    const uniquePts = Array.from(ptMap.values());
+    if (uniquePts.length < 3) return new THREE.BufferGeometry();
+    const centroid2D = new THREE.Vector2();
+    const pts2 = uniquePts.map((p) => {
+      const q = to2D(p);
+      centroid2D.add(q);
+      return { p, q };
+    });
+    centroid2D.divideScalar(pts2.length);
+    pts2.sort(
+      (a, b) =>
+        Math.atan2(a.q.y - centroid2D.y, a.q.x - centroid2D.x) -
+        Math.atan2(b.q.y - centroid2D.y, b.q.x - centroid2D.x)
+    );
+    loops.push(pts2.map((it) => it.p));
+  }
+
+  const capVerts: number[] = [];
+  const capNorms: number[] = [];
+  const capUvs: number[] = [];
+  const capN = flipNormal ? planeNormal.clone().negate() : planeNormal.clone();
+
+  for (const loop of loops) {
+    const contour2D = loop.map(to2D);
+    // Earcut triangulation — zero radial spokes!
+    const faces = THREE.ShapeUtils.triangulateShape(contour2D, []);
+    // Compute 2D bounds for normalized planar UVs
+    let minU = Infinity;
+    let maxU = -Infinity;
+    let minV = Infinity;
+    let maxV = -Infinity;
+    for (const q of contour2D) {
+      if (q.x < minU) minU = q.x;
+      if (q.x > maxU) maxU = q.x;
+      if (q.y < minV) minV = q.y;
+      if (q.y > maxV) maxV = q.y;
+    }
+    const span = Math.max(maxU - minU, maxV - minV, 0.001);
+
+    for (const [i0, i1, i2] of faces) {
+      const p0 = loop[i0];
+      const p1 = loop[flipNormal ? i2 : i1];
+      const p2 = loop[flipNormal ? i1 : i2];
+      const q0 = contour2D[i0];
+      const q1 = contour2D[flipNormal ? i2 : i1];
+      const q2 = contour2D[flipNormal ? i1 : i2];
+
+      capVerts.push(p0.x, p0.y, p0.z, p1.x, p1.y, p1.z, p2.x, p2.y, p2.z);
+      capNorms.push(
+        capN.x, capN.y, capN.z,
+        capN.x, capN.y, capN.z,
+        capN.x, capN.y, capN.z
+      );
+      capUvs.push(
+        (q0.x - minU) / span, (q0.y - minV) / span,
+        (q1.x - minU) / span, (q1.y - minV) / span,
+        (q2.x - minU) / span, (q2.y - minV) / span
+      );
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(capVerts, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(capNorms, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(capUvs, 2));
+  return geo;
+}
+
+/**
  * Slices a BufferGeometry cleanly along an arbitrary 3D plane (n · p + d = 0),
- * producing exact split cortical meshes PLUS fan-triangulated cancellous caps
- * over the cut cross-section so exposed bone interiors look solid and realistic.
+ * producing exact split cortical meshes PLUS clean ear-clipped UV-mapped trabecular caps.
  */
 export function sliceGeometryByPlane(
   source: THREE.BufferGeometry,
@@ -138,33 +278,10 @@ export function sliceGeometryByPlane(
     return g;
   };
 
-  // Build fan-triangulated cancellous caps on the cut plane using centroid of intersection points
-  const buildCap = (flipNormal: boolean) => {
-    if (cutEdges.length < 3) return new THREE.BufferGeometry();
-    const centroid = new THREE.Vector3();
-    for (const [p0, p1] of cutEdges) {
-      centroid.add(p0).add(p1);
-    }
-    centroid.divideScalar(cutEdges.length * 2);
-
-    const capVerts: number[] = [];
-    const capNorms: number[] = [];
-    const capN = flipNormal ? n.clone().negate() : n.clone();
-    for (const [p0, p1] of cutEdges) {
-      if (flipNormal) {
-        capVerts.push(centroid.x, centroid.y, centroid.z, p1.x, p1.y, p1.z, p0.x, p0.y, p0.z);
-      } else {
-        capVerts.push(centroid.x, centroid.y, centroid.z, p0.x, p0.y, p0.z, p1.x, p1.y, p1.z);
-      }
-      capNorms.push(capN.x, capN.y, capN.z, capN.x, capN.y, capN.z, capN.x, capN.y, capN.z);
-    }
-    return buildGeo(capVerts, capNorms);
-  };
-
   return {
     positiveCortical: buildGeo(posVerts, posNorms),
-    positiveCap: buildCap(true),
+    positiveCap: buildEarClippedCap(cutEdges, n, planePoint, true),
     negativeCortical: buildGeo(negVerts, negNorms),
-    negativeCap: buildCap(false),
+    negativeCap: buildEarClippedCap(cutEdges, n, planePoint, false),
   };
 }
