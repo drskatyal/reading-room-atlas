@@ -144,25 +144,19 @@ function carvePlateauPlug(
   const wX = tb.max.x - tb.min.x;
   const dZ = tb.max.z - tb.min.z;
 
-  // 1. Horizontal subchondral floor cut (0.34 units below lateral joint line)
-  const cutFloor = sliceGeometryByPlane(
-    sourceTibia,
-    new THREE.Vector3(0, 1, 0),
-    new THREE.Vector3(0, topY - 0.34, 0)
-  );
-  // 2. Medial boundary of lateral depressed plug (near intercondylar eminence)
+  // 1. Medial boundary of lateral depressed plug (near intercondylar eminence) — leaves medial plateau 100% intact!
   const cutMed = sliceGeometryByPlane(
-    cutFloor.positiveCortical,
+    sourceTibia,
     new THREE.Vector3(latSign, 0, 0),
-    new THREE.Vector3(latSign * wX * 0.1, topY - 0.16, 0)
+    new THREE.Vector3(latSign * wX * 0.09, topY - 0.16, 0)
   );
-  // 3. Outer lateral rim boundary (leaves intact rim in Type III, meets wedge in Type II)
+  // 2. Outer lateral rim boundary (leaves intact rim in Type III, meets wedge in Type II)
   const cutOuter = sliceGeometryByPlane(
     cutMed.positiveCortical,
     new THREE.Vector3(-latSign, 0, 0),
     new THREE.Vector3(latSign * wX * 0.36, topY - 0.16, 0)
   );
-  // 4. Anterior/posterior trim so plug sits cleanly in central lateral plateau
+  // 3. Anterior/posterior trim so plug sits cleanly in central lateral plateau
   const cutAnt = sliceGeometryByPlane(
     cutOuter.positiveCortical,
     new THREE.Vector3(0, 0, -1),
@@ -173,20 +167,26 @@ function carvePlateauPlug(
     new THREE.Vector3(0, 0, 1),
     new THREE.Vector3(0, topY - 0.16, -dZ * 0.24)
   );
+  // 4. Horizontal subchondral floor cut ONLY on the carved lateral column (zero seam across medial plateau!)
+  const cutFloor = sliceGeometryByPlane(
+    cutPost.positiveCortical,
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(0, topY - 0.34, 0)
+  );
 
   const hostCortical = mergeGeometriesSimple([
-    cutFloor.negativeCortical,
     cutMed.negativeCortical,
     cutOuter.negativeCortical,
     cutAnt.negativeCortical,
     cutPost.negativeCortical,
+    cutFloor.negativeCortical,
   ]);
   const hostCaps = mergeGeometriesSimple([
     cutFloor.negativeCap,
-    cutMed.negativeCap,
-    cutOuter.negativeCap,
+    cutAnt.negativeCap,
+    cutPost.negativeCap,
   ]);
-  const plugCortical = cutPost.positiveCortical;
+  const plugCortical = cutFloor.positiveCortical;
   const plugCaps = mergeGeometriesSimple([
     cutFloor.positiveCap,
     cutMed.positiveCap,
@@ -238,6 +238,7 @@ function makePart(
       : createCorticalBoneMaterial(defaultHex);
 
   const cMesh = new THREE.Mesh(corticalGeo, mat);
+  cMesh.userData.partId = id;
   cMesh.castShadow = !opts.isNeighbor && !opts.isGlassCortex;
   cMesh.receiveShadow = !opts.isNeighbor && !opts.isGlassCortex;
   group.add(cMesh);
@@ -245,6 +246,7 @@ function makePart(
   const cancellousMeshes: THREE.Mesh[] = [];
   if (cancellousGeo && cancellousGeo.getAttribute('position')?.count) {
     const capMesh = new THREE.Mesh(cancellousGeo, createCancellousInteriorMaterial());
+    capMesh.userData.partId = id;
     group.add(capMesh);
     cancellousMeshes.push(capMesh);
   }
@@ -1088,19 +1090,33 @@ export async function buildStudio3DScene(
   return buildRealBrainScene(studio, typeId);
 }
 
-/** Apply visual mode (X-Ray shader vs Color-coded vs Museum Ivory) to all parts in real time. */
+/** Apply visual mode (X-Ray shader vs Color-coded vs Museum Ivory) and peeled state to all parts in real time. */
 export function applyStudioMaterialState(
   parts: Studio3DPart[],
-  opts: { xray: boolean; colorFragments: boolean; showNeighbors: boolean }
+  opts: {
+    xray: boolean;
+    colorFragments: boolean;
+    showNeighbors: boolean;
+    peeledIds?: ReadonlySet<string>;
+    hoveredId?: string | null;
+  }
 ) {
   for (const part of parts) {
+    const isPeeled = opts.peeledIds?.has(part.id) ?? false;
     if (part.isNeighbor) {
-      part.group.visible = opts.showNeighbors;
+      part.group.visible = opts.showNeighbors && !isPeeled;
+    } else {
+      part.group.visible = !isPeeled;
     }
+
+    const isHovered = opts.hoveredId === part.id && !isPeeled;
+
     for (const m of part.corticalMeshes) {
       const oldMat = m.material as THREE.Material;
+      const kind = oldMat.userData?.kind as string | undefined;
+
       if (opts.xray) {
-        if (!(oldMat instanceof THREE.ShaderMaterial)) {
+        if (kind !== 'xray') {
           m.material = createComputedRadiographMaterial({
             isNeighbor: part.isNeighbor || part.isGlassCortex,
             tint: part.isPathologyAccent ? part.colorHex : undefined,
@@ -1108,11 +1124,11 @@ export function applyStudioMaterialState(
           oldMat.dispose();
         }
       } else {
-        if (oldMat instanceof THREE.ShaderMaterial) {
+        if (kind === 'xray') {
           m.material = part.isNeighbor
             ? createGhostedNeighborMaterial()
             : part.isGlassCortex
-              ? createGlassBrainMaterial(part.colorHex, 0.16)
+              ? createGlassBrainMaterial(part.colorHex, 0.2)
               : createCorticalBoneMaterial(
                   opts.colorFragments || part.isPathologyAccent ? part.colorHex : part.defaultColorHex
                 );
@@ -1123,6 +1139,10 @@ export function applyStudioMaterialState(
           !part.isGlassCortex
         ) {
           oldMat.color.set(opts.colorFragments || part.isPathologyAccent ? part.colorHex : part.defaultColorHex);
+          oldMat.emissive.set(isHovered ? '#3b2b10' : '#000000');
+          oldMat.emissiveIntensity = isHovered ? 0.45 : 0;
+        } else if (kind === 'glass' && oldMat instanceof THREE.ShaderMaterial && oldMat.uniforms?.uHover) {
+          oldMat.uniforms.uHover.value = isHovered ? 1.0 : 0.0;
         }
       }
     }

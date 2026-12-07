@@ -37,9 +37,9 @@ function buildEarClippedCap(
     return new THREE.Vector2(d.dot(u), d.dot(v));
   };
 
-  // Spatial quantization key to weld matching intersection endpoints
+  // Spatial quantization key to weld matching intersection endpoints cleanly
   const keyOf = (p: THREE.Vector3) =>
-    `${Math.round(p.x * 2000)},${Math.round(p.y * 2000)},${Math.round(p.z * 2000)}`;
+    `${Math.round(p.x * 800)},${Math.round(p.y * 800)},${Math.round(p.z * 800)}`;
 
   // Build adjacency list
   const adj = new Map<string, Array<{ nextKey: string; pt: THREE.Vector3 }>>();
@@ -48,8 +48,8 @@ function buildEarClippedCap(
     const ka = keyOf(a);
     const kb = keyOf(b);
     if (ka === kb) continue;
-    ptMap.set(ka, a);
-    ptMap.set(kb, b);
+    if (!ptMap.has(ka)) ptMap.set(ka, a);
+    if (!ptMap.has(kb)) ptMap.set(kb, b);
     if (!adj.has(ka)) adj.set(ka, []);
     if (!adj.has(kb)) adj.set(kb, []);
     adj.get(ka)!.push({ nextKey: kb, pt: b });
@@ -78,7 +78,7 @@ function buildEarClippedCap(
     if (loop.length >= 3) loops.push(loop);
   }
 
-  // Fallback: if mesh wasn't watertight enough for closed loop chaining, use convex/angular sort
+  // Fallback: if mesh wasn't watertight enough for closed loop chaining, use angular sort
   if (loops.length === 0) {
     const uniquePts = Array.from(ptMap.values());
     if (uniquePts.length < 3) return new THREE.BufferGeometry();
@@ -101,23 +101,16 @@ function buildEarClippedCap(
   const capNorms: number[] = [];
   const capUvs: number[] = [];
   const capN = flipNormal ? planeNormal.clone().negate() : planeNormal.clone();
+  const uvScale = 0.95; // Consistent anatomical world-space trabecular pore scale across all fragments
 
   for (const loop of loops) {
     const contour2D = loop.map(to2D);
+    // Filter out tiny degenerate noise slivers
+    const area = Math.abs(THREE.ShapeUtils.area(contour2D));
+    if (area < 0.0004) continue;
+
     // Earcut triangulation — zero radial spokes!
     const faces = THREE.ShapeUtils.triangulateShape(contour2D, []);
-    // Compute 2D bounds for normalized planar UVs
-    let minU = Infinity;
-    let maxU = -Infinity;
-    let minV = Infinity;
-    let maxV = -Infinity;
-    for (const q of contour2D) {
-      if (q.x < minU) minU = q.x;
-      if (q.x > maxU) maxU = q.x;
-      if (q.y < minV) minV = q.y;
-      if (q.y > maxV) maxV = q.y;
-    }
-    const span = Math.max(maxU - minU, maxV - minV, 0.001);
 
     for (const [i0, i1, i2] of faces) {
       const p0 = loop[i0];
@@ -134,9 +127,9 @@ function buildEarClippedCap(
         capN.x, capN.y, capN.z
       );
       capUvs.push(
-        (q0.x - minU) / span, (q0.y - minV) / span,
-        (q1.x - minU) / span, (q1.y - minV) / span,
-        (q2.x - minU) / span, (q2.y - minV) / span
+        q0.x * uvScale, q0.y * uvScale,
+        q1.x * uvScale, q1.y * uvScale,
+        q2.x * uvScale, q2.y * uvScale
       );
     }
   }

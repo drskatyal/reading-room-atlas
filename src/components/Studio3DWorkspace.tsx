@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   ArrowLeft,
   Camera,
@@ -19,6 +20,7 @@ import {
   Palette,
   Pause,
   Play,
+  RotateCcw,
   Scan,
   Scissors,
   SlidersHorizontal,
@@ -54,6 +56,8 @@ interface ProjectedPin {
   visible: boolean;
 }
 
+type SliceAxis = 'coronal' | 'sagittal' | 'axial';
+
 interface ViewportProps {
   studioId: StudioKind;
   typeId: string;
@@ -68,8 +72,18 @@ interface ViewportProps {
   animateMotion: boolean;
   sliceEnabled: boolean;
   slicePos: number; // -1 to 1
+  sliceAxis: SliceAxis;
+  peeledIds: ReadonlySet<string>;
+  onPeelPart?: (partId: string) => void;
+  onHoverPart?: (label: string | null) => void;
   compactBadge?: string;
   onRemoveCompare?: () => void;
+}
+
+function getSliceNormal(axis: SliceAxis): THREE.Vector3 {
+  if (axis === 'sagittal') return new THREE.Vector3(-1, 0, 0);
+  if (axis === 'axial') return new THREE.Vector3(0, -1, 0);
+  return new THREE.Vector3(0, 0, -1);
 }
 
 function computeFramedCamera(
@@ -80,8 +94,8 @@ function computeFramedCamera(
   const dir = new THREE.Vector3(...view.pos)
     .sub(new THREE.Vector3(...view.target))
     .normalize();
-  // Generous 3.15x radius distance ensures 25–30% darkroom margin on all sides (never cropped!)
-  const dist = Math.max(radius * 3.15, 4.8);
+  // Museum-grade 3.35x radius distance ensures generous darkroom negative space on all sides
+  const dist = Math.max(radius * 3.35, 5.2);
   return {
     pos: center.clone().addScaledVector(dir, dist),
     target: center.clone(),
@@ -102,6 +116,10 @@ function Studio3DViewport({
   animateMotion,
   sliceEnabled,
   slicePos,
+  sliceAxis,
+  peeledIds,
+  onPeelPart,
+  onHoverPart,
   compactBadge,
   onRemoveCompare,
 }: ViewportProps) {
@@ -110,6 +128,12 @@ function Studio3DViewport({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const builtRef = useRef<BuiltStudioScene | null>(null);
   const clipPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, 0, -1), 10));
+  const hoveredIdRef = useRef<string | null>(null);
+  const onPeelRef = useRef(onPeelPart);
+  const onHoverRef = useRef(onHoverPart);
+  onPeelRef.current = onPeelPart;
+  onHoverRef.current = onHoverPart;
+
   const springRef = useRef({
     disp: displaced ? 1 : 0,
     dispVel: 0,
@@ -130,6 +154,8 @@ function Studio3DViewport({
     animateMotion,
     sliceEnabled,
     slicePos,
+    sliceAxis,
+    peeledIds,
     studioId,
     cameraView,
   });
@@ -145,6 +171,8 @@ function Studio3DViewport({
       animateMotion,
       sliceEnabled,
       slicePos,
+      sliceAxis,
+      peeledIds,
       studioId,
       cameraView,
     };
@@ -152,10 +180,17 @@ function Studio3DViewport({
       rendererRef.current.localClippingEnabled = sliceEnabled;
     }
     const radius = builtRef.current?.boundingRadius ?? 1.8;
+    clipPlaneRef.current.normal.copy(getSliceNormal(sliceAxis));
     clipPlaneRef.current.constant = sliceEnabled ? slicePos * radius * 1.15 : 100;
 
     if (builtRef.current) {
-      applyStudioMaterialState(builtRef.current.parts, { xray, colorFragments, showNeighbors });
+      applyStudioMaterialState(builtRef.current.parts, {
+        xray,
+        colorFragments,
+        showNeighbors,
+        peeledIds,
+        hoveredId: hoveredIdRef.current,
+      });
       // Attach clipping plane to every mesh material when Cutaway Slice is active
       for (const p of builtRef.current.parts) {
         const mats = [...p.corticalMeshes, ...p.cancellousMeshes].map(
@@ -177,6 +212,8 @@ function Studio3DViewport({
     animateMotion,
     sliceEnabled,
     slicePos,
+    sliceAxis,
+    peeledIds,
     studioId,
     cameraView,
   ]);
@@ -210,34 +247,127 @@ function Studio3DViewport({
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.14;
+    renderer.toneMappingExposure = 1.12;
     renderer.localClippingEnabled = stateRef.current.sliceEnabled;
     rendererRef.current = renderer;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
+    // Museum-grade PMREM studio IBL reflections so cortical ivory, trabecular marrow, and glass cortex pop
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    scene.environmentIntensity = 0.62;
+    pmrem.dispose();
+
     const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 80);
-    camera.position.set(0, 0.4, 7.2);
+    camera.position.set(0, 0.4, 7.6);
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.075;
     controls.minDistance = 2.0;
-    controls.maxDistance = 16;
+    controls.maxDistance = 18;
+    let userOrbiting = false;
     controls.addEventListener('start', () => {
       camTargetRef.current.active = false;
+      userOrbiting = true;
+    });
+    controls.addEventListener('end', () => {
+      userOrbiting = false;
     });
 
-    scene.add(new THREE.HemisphereLight('#d6e6ff', '#161e34', 1.05));
-    const keyLight = new THREE.DirectionalLight('#fff7ea', 1.75);
+    scene.add(new THREE.HemisphereLight('#dceaff', '#141c32', 0.92));
+    const keyLight = new THREE.DirectionalLight('#fff7eb', 1.65);
     keyLight.position.set(4.8, 6.8, 5.5);
     scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight('#7bb4ff', 0.92);
+    const rimLight = new THREE.DirectionalLight('#7db8ff', 0.96);
     rimLight.position.set(-5.2, 3.2, -5.0);
     scene.add(rimLight);
-    const fillLight = new THREE.DirectionalLight('#f4d8a8', 0.45);
+    const fillLight = new THREE.DirectionalLight('#f4d4a2', 0.42);
     fillLight.position.set(-3.2, -3.0, 4.2);
     scene.add(fillLight);
+
+    // Raycast Click-to-Peel + Hover structure inspection
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+
+    const pickPart = (clientX: number, clientY: number) => {
+      const built = builtRef.current;
+      if (!built) return null;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width < 2 || rect.height < 2) return null;
+      pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const targets: THREE.Object3D[] = [];
+      for (const p of built.parts) {
+        if (!p.group.visible || p.isNeighbor) continue;
+        targets.push(...p.corticalMeshes);
+      }
+      const hits = raycaster.intersectObjects(targets, false);
+      if (hits.length === 0) return null;
+      const pid = hits[0].object.userData?.partId as string | undefined;
+      return pid ? built.parts.find((p) => p.id === pid) ?? null : null;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+    const onPointerMove = (e: PointerEvent) => {
+      if (userOrbiting) return;
+      const hit = pickPart(e.clientX, e.clientY);
+      const nextId = hit?.id ?? null;
+      if (nextId !== hoveredIdRef.current) {
+        hoveredIdRef.current = nextId;
+        renderer.domElement.style.cursor = nextId ? 'pointer' : 'grab';
+        onHoverRef.current?.(hit ? hit.label : null);
+        if (builtRef.current) {
+          applyStudioMaterialState(builtRef.current.parts, {
+            xray: stateRef.current.xray,
+            colorFragments: stateRef.current.colorFragments,
+            showNeighbors: stateRef.current.showNeighbors,
+            peeledIds: stateRef.current.peeledIds,
+            hoveredId: nextId,
+          });
+        }
+      }
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      const distSq = (e.clientX - downX) ** 2 + (e.clientY - downY) ** 2;
+      if (distSq > 25) return; // Dragged camera, not a peel click
+      const hit = pickPart(e.clientX, e.clientY);
+      if (hit && onPeelRef.current) {
+        hoveredIdRef.current = null;
+        onHoverRef.current?.(null);
+        onPeelRef.current(hit.id);
+      }
+    };
+    const onPointerLeave = () => {
+      if (hoveredIdRef.current) {
+        hoveredIdRef.current = null;
+        renderer.domElement.style.cursor = 'grab';
+        onHoverRef.current?.(null);
+        if (builtRef.current) {
+          applyStudioMaterialState(builtRef.current.parts, {
+            xray: stateRef.current.xray,
+            colorFragments: stateRef.current.colorFragments,
+            showNeighbors: stateRef.current.showNeighbors,
+            peeledIds: stateRef.current.peeledIds,
+            hoveredId: null,
+          });
+        }
+      }
+    };
+
+    renderer.domElement.style.cursor = 'grab';
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
     const resize = () => {
       const w = Math.max(host.clientWidth, 1);
@@ -270,13 +400,13 @@ function Studio3DViewport({
       const st = stateRef.current;
       const sp = springRef.current;
 
-      // Live Motion Animation: smoothly cycles Reduction <-> Displacement + gentle inspection yaw
+      // Live Motion Animation: deliberate dwell at Reduced & Displaced + gentle inspection sway
       let dispTarget = st.displaced ? 1 : 0;
       if (st.animateMotion) {
-        sp.motionPhase += dt * 1.45;
-        // Smooth eased wave spending extra dwell time at peak displacement & reduction
-        const wave = 0.5 - 0.5 * Math.cos(sp.motionPhase);
-        dispTarget = wave * wave * (3 - 2 * wave);
+        sp.motionPhase += dt * 1.25;
+        const rawWave = 0.5 - 0.5 * Math.cos(sp.motionPhase);
+        const clamped = Math.max(0, Math.min(1, (rawWave - 0.14) / 0.72));
+        dispTarget = clamped * clamped * (3 - 2 * clamped);
       }
       const explTarget = st.exploded ? 1 : 0;
 
@@ -302,9 +432,10 @@ function Studio3DViewport({
 
       const built = builtRef.current;
       if (built) {
-        if (st.animateMotion) {
-          built.root.rotation.y = Math.sin(sp.motionPhase * 0.45) * 0.24;
-        } else {
+        if (st.animateMotion && !userOrbiting) {
+          const targetYaw = Math.sin(sp.motionPhase * 0.42) * 0.28;
+          built.root.rotation.y += (targetYaw - built.root.rotation.y) * Math.min(1, dt * 4.5);
+        } else if (!st.animateMotion) {
           built.root.rotation.y += (0 - built.root.rotation.y) * Math.min(1, dt * 6);
         }
 
@@ -340,7 +471,7 @@ function Studio3DViewport({
               Number(Boolean(a.isPathologyAccent || a.pinSublabel))
           );
           for (const p of ordered) {
-            if (p.isNeighbor || p.isGlassCortex) continue;
+            if (p.isNeighbor || p.isGlassCortex || !p.group.visible) continue;
             if (hasAccents && st.studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) continue;
             if (nextPins.length >= 3) break;
             tmpWorld.copy(p.pinLocalPos);
@@ -373,7 +504,12 @@ function Studio3DViewport({
       disposed = true;
       window.cancelAnimationFrame(rafId);
       ro.disconnect();
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       controls.dispose();
+      envTex.dispose();
       builtRef.current?.dispose();
       builtRef.current = null;
       sceneRef.current = null;
@@ -416,8 +552,11 @@ function Studio3DViewport({
           xray: stateRef.current.xray,
           colorFragments: stateRef.current.colorFragments,
           showNeighbors: stateRef.current.showNeighbors,
+          peeledIds: stateRef.current.peeledIds,
+          hoveredId: null,
         });
         if (stateRef.current.sliceEnabled) {
+          clipPlaneRef.current.normal.copy(getSliceNormal(stateRef.current.sliceAxis));
           clipPlaneRef.current.constant = stateRef.current.slicePos * built.boundingRadius * 1.15;
           for (const p of built.parts) {
             for (const m of [...p.corticalMeshes, ...p.cancellousMeshes]) {
@@ -499,12 +638,33 @@ export function Studio3DWorkspace({
   const [animateMotion, setAnimateMotion] = useState(true);
   const [sliceEnabled, setSliceEnabled] = useState(false);
   const [slicePos, setSlicePos] = useState(0.05);
+  const [sliceAxis, setSliceAxis] = useState<SliceAxis>('coronal');
+  const [peeledIds, setPeeledIds] = useState<Set<string>>(() => new Set());
+  const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
   const [xray, setXray] = useState(false);
   const [colorFragments, setColorFragments] = useState(true);
   const [showNeighbors, setShowNeighbors] = useState(true);
   const [showPins, setShowPins] = useState(true);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showRealCase, setShowRealCase] = useState(false);
+
+  // Reset peeled structures whenever switching studio or type
+  useEffect(() => {
+    setPeeledIds(new Set());
+    setHoveredLabel(null);
+  }, [studioDef.id, activeType.id]);
+
+  const handlePeelPart = useCallback((partId: string) => {
+    setPeeledIds((prev) => {
+      const next = new Set(prev);
+      next.add(partId);
+      return next;
+    });
+  }, []);
+
+  const restorePeeled = useCallback(() => {
+    setPeeledIds(new Set());
+  }, []);
 
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'type' | 'classification' | 'dictation'>('type');
@@ -572,6 +732,7 @@ export function Studio3DWorkspace({
         setDisplaced((v) => !v);
       } else if (k === 'e') setExploded((v) => !v);
       else if (k === 's') setSliceEnabled((v) => !v);
+      else if (k === 'r') restorePeeled();
       else if (k === 'x') setXray((v) => !v);
       else if (k === 'c') setColorFragments((v) => !v);
       else if (k === 'n') setShowPins((v) => !v);
@@ -586,7 +747,7 @@ export function Studio3DWorkspace({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleCompare, goNext, goPrev]);
+  }, [toggleCompare, goNext, goPrev, restorePeeled]);
 
   const copyDictation = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -625,6 +786,10 @@ export function Studio3DWorkspace({
                 animateMotion={animateMotion}
                 sliceEnabled={sliceEnabled}
                 slicePos={slicePos}
+                sliceAxis={sliceAxis}
+                peeledIds={peeledIds}
+                onPeelPart={handlePeelPart}
+                onHoverPart={setHoveredLabel}
                 compactBadge={`${spec.pillLabel} · ${spec.title}`}
                 onRemoveCompare={() =>
                   setCompareIds((prev) => (prev.length <= 2 ? [] : prev.filter((x) => x !== cid)))
@@ -647,6 +812,10 @@ export function Studio3DWorkspace({
             animateMotion={animateMotion}
             sliceEnabled={sliceEnabled}
             slicePos={slicePos}
+            sliceAxis={sliceAxis}
+            peeledIds={peeledIds}
+            onPeelPart={handlePeelPart}
+            onHoverPart={setHoveredLabel}
           />
         )}
 
@@ -870,11 +1039,43 @@ export function Studio3DWorkspace({
           </div>
         </div>
 
-        {/* Interactive Cutaway Cross-Section Slider (appears when Slice is active) */}
+        {/* Bottom-Left Interactive Peel & Hover HUD */}
+        <div className="s3d-float-bl">
+          {peeledIds.size > 0 && (
+            <button
+              type="button"
+              className="s3d-pill-btn is-gold"
+              onClick={restorePeeled}
+              title="Restore all peeled structures (R)"
+            >
+              <RotateCcw size={13} />
+              <span>Restore Peeled ({peeledIds.size})</span>
+            </button>
+          )}
+          {hoveredLabel && (
+            <div className="s3d-hover-badge">
+              <strong>{hoveredLabel}</strong>
+              <span>Click to peel</span>
+            </div>
+          )}
+        </div>
+
+        {/* Interactive Multi-Plane Cutaway Cross-Section Slider (appears when Slice is active) */}
         {sliceEnabled && (
           <div className="s3d-slice-bar">
             <Scissors size={13} />
-            <span>CUTAWAY SLICE</span>
+            <div className="s3d-slice-axes" role="group" aria-label="Cutaway plane">
+              {(['coronal', 'sagittal', 'axial'] as const).map((ax) => (
+                <button
+                  key={ax}
+                  type="button"
+                  className={sliceAxis === ax ? 'is-active' : ''}
+                  onClick={() => setSliceAxis(ax)}
+                >
+                  {ax.slice(0, 3).toUpperCase()}
+                </button>
+              ))}
+            </div>
             <input
               type="range"
               min={-0.95}
