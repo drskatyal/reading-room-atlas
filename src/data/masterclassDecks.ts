@@ -506,6 +506,10 @@ export const KNEE_MASTERCLASS = buildJointDeck(
       mriPlane: 'sagittal',
       mriContrast: 'meniscus-cruciate',
       targetBadge: 'Longitudinal Peripheral Tear',
+      pathologyCaseImage: '/pathology/knee/meniscus-tear-mri.jpg',
+      pathologyCaseTitle: 'Coronal PD-FS 3T MRI · Medial Meniscal Tear (C) & Intercondylar Pathology (A, B)',
+      pathologyCaseCaption:
+        'Coronal PD fat-suppressed 3T MRI showing linear high-signal tear reaching the articular surface of the medial meniscus (C, thin arrow) alongside joint effusion (arrowheads) and intercondylar ACL intraosseous cysts (A, B).',
     },
     {
       id: 'acl-pivot',
@@ -859,6 +863,10 @@ export const ELBOW_MASTERCLASS = buildJointDeck(
       mriPlane: 'coronal',
       mriContrast: 'pdfatsat-clinical',
       targetBadge: 'Deep Undersurface T-Sign',
+      pathologyCaseImage: '/pathology/elbow/ucl-tear-mri.jpg',
+      pathologyCaseTitle: 'Coronal PD-FS MRI · Medial UCL Injury & Valgus Joint Gapping',
+      pathologyCaseCaption:
+        'Coronal PD fat-suppressed elbow MRI (A, C) demonstrating medial ulnar collateral ligament disruption with medial ulnohumeral joint widening under valgus stress (calipers) and adjacent flexor-pronator edema.',
     },
     {
       id: 'workstation',

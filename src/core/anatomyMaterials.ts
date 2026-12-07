@@ -937,20 +937,20 @@ export function syncSpecimenMaterialsAndVisibility(params: SpecimenSyncParams): 
           (name === 'PCL' && isPclBad) ||
           (name === 'MCL' && isMclBad)));
 
-    // Selective Spotlight Ghosting: when teaching a specific ligament/tendon/cartilage,
-    // keep bones razor-clear and gently dim unrelated soft tissues so the target structure pops
+    // Selective Spotlight Isolation: when teaching a specific ligament/tendon/cartilage,
+    // or in intra-articular X-Ray Bone mode, keep bones & cartilage razor-clear and cleanly
+    // hide unrelated extra-articular soft-tissue tubes so zero floating pipe clutter appears
     if (!isBone && !isCartilage) {
-      const shouldDimSoft =
-        spotlightSoftTissue && !isSelected && !isPatho && !isHovered && !/bursa/i.test(name);
-      if (shouldDimSoft) {
-        if (!mat.transparent || mat.opacity !== 0.22) {
-          mat.transparent = true;
-          mat.opacity = 0.22;
-          mat.depthWrite = false;
-          mat.userData.spotlightDimmed = true;
-          shaderDirty = true;
-        }
-      } else if (mat.userData.spotlightDimmed) {
+      const shouldHideUnrelatedSoft =
+        (spotlightSoftTissue || visibility.xrayBones) &&
+        !isSelected &&
+        !isPatho &&
+        !isHovered &&
+        !/bursa/i.test(name);
+      if (shouldHideUnrelatedSoft) {
+        mesh.visible = false;
+      }
+      if (mat.userData.spotlightDimmed) {
         mat.transparent = false;
         mat.opacity = 1.0;
         mat.depthWrite = true;

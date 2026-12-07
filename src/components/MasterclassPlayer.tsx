@@ -42,6 +42,8 @@ interface MasterclassPlayerProps {
   // Synchronized stage state
   showAllLabels: boolean;
   onToggleAllLabels: () => void;
+  stageFocus: 'split' | '3d' | 'mri';
+  onChangeStageFocus: (focus: 'split' | '3d' | 'mri') => void;
   isNarrating: boolean;
   onNarratingChange: (playing: boolean) => void;
   // Layers drawer (only used on Workstation slide or when user opens Layers)
@@ -82,6 +84,8 @@ export function MasterclassPlayer({
   startPresentOnMount = false,
   showAllLabels,
   onToggleAllLabels,
+  stageFocus,
+  onChangeStageFocus,
   isNarrating,
   onNarratingChange,
   enabledStructures,
@@ -339,6 +343,21 @@ export function MasterclassPlayer({
         </div>
 
         <div className="mc-topbar-right">
+          {slide.kind !== 'prologue' && slide.kind !== 'report' && (
+            <div className="mc-stage-switch" role="group" aria-label="Viewport focus">
+              {(['split', '3d', 'mri'] as const).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className={`mc-stage-switch-btn ${stageFocus === mode ? 'is-active' : ''}`}
+                  onClick={() => onChangeStageFocus(mode)}
+                >
+                  {mode === 'split' ? 'Split' : mode === '3d' ? '3D' : 'MRI'}
+                </button>
+              ))}
+            </div>
+          )}
+
           <button
             type="button"
             className={`mc-top-btn ${isNarrating ? 'is-gold-active' : ''}`}

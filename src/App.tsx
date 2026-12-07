@@ -202,6 +202,7 @@ export function App() {
   const [mcStartPresent, setMcStartPresent] = useState(false);
   const [isNarrating, setIsNarrating] = useState(false);
   const [mcCompareNormal, setMcCompareNormal] = useState(false);
+  const [mcStageFocus, setMcStageFocus] = useState<'split' | '3d' | 'mri'>('split');
 
   // Fetch per-joint landmarks JSON whenever active joint changes
   useEffect(() => {
@@ -439,6 +440,7 @@ export function App() {
       const slide = deck.slides[safeIdx];
       setMasterclassSlideIndex(safeIdx);
       setMcCompareNormal(false);
+      setMcStageFocus('split');
       enableAllStructures(targetDef);
 
       if (slide.kind === 'quiz') {
@@ -835,6 +837,8 @@ export function App() {
           startPresentOnMount={mcStartPresent}
           showAllLabels={showAllLabels}
           onToggleAllLabels={() => setShowAllLabels((v) => !v)}
+          stageFocus={mcStageFocus}
+          onChangeStageFocus={setMcStageFocus}
           isNarrating={isNarrating}
           onNarratingChange={setIsNarrating}
           enabledStructures={enabledStructures}
@@ -851,47 +855,59 @@ export function App() {
           onResetQuiz={() => setQuizAnswers({})}
           onPrologueHighlightChange={handlePrologueHighlight}
         >
-          <div className={`viewports-split mc-viewports-split ${!mcShowMri ? 'single-3d-fill' : ''}`}>
-            <KneeSpecimen3D
-              jointDef={jointDef}
-              landmarks={landmarks}
-              moduleId={effectiveModuleId}
-              subStepId={effectiveSubStepId}
-              meniscalTearMorphology={effectiveTearMorphology}
-              targetRasOverride={targetRasOverride}
-              targetBadge={targetBadge}
-              viewMode={viewMode}
-              onChangeViewMode={setViewMode}
-              visibility={BASE_VISIBILITY}
-              enabledStructures={enabledStructures}
-              paused={activeMcSlide.kind === 'report'}
-              cameraPreset={cameraPreset}
-              cameraDistanceScale={cameraDistanceScale}
-              cameraTrigger={cameraTrigger}
-              onSelectCameraPreset={(preset) => {
-                setCameraPreset(preset);
-                setCameraDistanceScale(1.05);
-                setCameraTrigger((t) => t + 1);
-              }}
-              activeStructure={activeStructure}
-              onSelectStructure={handleViewportStructurePick}
-              flexionDeg={flexionDeg}
-              kinematics={kinematics}
-              showAllLabels={showAllLabels}
-              onToggleAllLabels={() => setShowAllLabels((v) => !v)}
-              showSlicePlane={showSlicePlane}
-              onToggleSlicePlane={() => setShowSlicePlane((v) => !v)}
-              mriSliceRas={mriSliceRas}
-              mriPlane={mriPlane}
-              theme={theme}
-              hideLabels={activeMcSlide.kind === 'prologue' || (activeMcSlide.kind === 'quiz' && quizHideTarget)}
-              autoOrbit={activeMcSlide.kind === 'prologue' || isNarrating}
-              compactChrome
-              spotlightActive={activeMcSlide.kind === 'anatomy' || activeMcSlide.kind === 'pathology'}
-              onQuizStructureClick={handleQuizLocateClick}
-            />
+          <div
+            className={`viewports-split mc-viewports-split ${
+              !mcShowMri || mcStageFocus === '3d'
+                ? 'single-3d-fill'
+                : mcStageFocus === 'mri'
+                  ? 'single-mri-fill'
+                  : activeMcSlide.pathologyCaseImage && !mcCompareNormal
+                    ? 'is-pathology-ratio'
+                    : ''
+            }`}
+          >
+            {mcStageFocus !== 'mri' && (
+              <KneeSpecimen3D
+                jointDef={jointDef}
+                landmarks={landmarks}
+                moduleId={effectiveModuleId}
+                subStepId={effectiveSubStepId}
+                meniscalTearMorphology={effectiveTearMorphology}
+                targetRasOverride={targetRasOverride}
+                targetBadge={targetBadge}
+                viewMode={viewMode}
+                onChangeViewMode={setViewMode}
+                visibility={BASE_VISIBILITY}
+                enabledStructures={enabledStructures}
+                paused={activeMcSlide.kind === 'report'}
+                cameraPreset={cameraPreset}
+                cameraDistanceScale={cameraDistanceScale}
+                cameraTrigger={cameraTrigger}
+                onSelectCameraPreset={(preset) => {
+                  setCameraPreset(preset);
+                  setCameraDistanceScale(1.05);
+                  setCameraTrigger((t) => t + 1);
+                }}
+                activeStructure={activeStructure}
+                onSelectStructure={handleViewportStructurePick}
+                flexionDeg={flexionDeg}
+                kinematics={kinematics}
+                showAllLabels={showAllLabels}
+                onToggleAllLabels={() => setShowAllLabels((v) => !v)}
+                showSlicePlane={showSlicePlane}
+                onToggleSlicePlane={() => setShowSlicePlane((v) => !v)}
+                mriSliceRas={mriSliceRas}
+                mriPlane={mriPlane}
+                theme={theme}
+                hideLabels={activeMcSlide.kind === 'prologue' || (activeMcSlide.kind === 'quiz' && quizHideTarget)}
+                autoOrbit={activeMcSlide.kind === 'prologue' || isNarrating}
+                compactChrome
+                spotlightActive={activeMcSlide.kind === 'anatomy' || activeMcSlide.kind === 'pathology'}
+                onQuizStructureClick={handleQuizLocateClick}
+              />
+            )}
 
-            {mcShowMri && (
+            {mcShowMri && mcStageFocus !== '3d' && (
               <div className="mri-pane-slot">
                 {activeMcSlide.pathologyCaseImage && !mcCompareNormal ? (
                   <PathologyCaseMriPanel
