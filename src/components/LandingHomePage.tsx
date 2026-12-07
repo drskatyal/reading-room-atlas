@@ -1,13 +1,16 @@
 import { useMemo, useState } from 'react';
 import {
   ArrowRight,
+  Box,
   Headphones,
   Layers2,
   Play,
   Search,
   Sparkles,
 } from 'lucide-react';
+import type { StudioKind } from '../core/studio3d/studioSceneBuilder';
 import { getMasterclassDeck } from '../data/masterclassDecks';
+import { STUDIO_3D_CATALOG } from '../data/studio3dCatalog';
 import {
   ORGAN_SYSTEMS,
   SUBSPECIALTY_MODULES,
@@ -36,6 +39,7 @@ interface LandingHomePageProps {
     }
   ) => void;
   onLaunchSubspecialty: (curriculumId: string, slideId?: string, autoPlay?: boolean) => void;
+  onLaunchStudio3D: (studioId: StudioKind, typeId?: string) => void;
 }
 
 interface QuickIndexItem {
@@ -58,6 +62,7 @@ export function LandingHomePage({
   joints,
   onLaunchJointMode,
   onLaunchSubspecialty,
+  onLaunchStudio3D,
 }: LandingHomePageProps) {
   const [query, setQuery] = useState('');
   const [selectedSystem, setSelectedSystem] = useState<'all' | OrganSystemId>('all');
@@ -172,19 +177,20 @@ export function LandingHomePage({
               <button
                 type="button"
                 className="mc-btn-gold"
-                onClick={() => onLaunchJointMode('ankle', 'module-overview')}
+                onClick={() => onLaunchStudio3D('schatzker', 'II')}
               >
-                <span>Explore The Mortise</span>
+                <Box size={14} />
+                <span>Launch 3D Studio</span>
                 <ArrowRight size={15} />
               </button>
 
               <button
                 type="button"
                 className="mc-btn-glass"
-                onClick={() => onLaunchJointMode('ankle', 'masterclass', { autoPlay: true })}
+                onClick={() => onLaunchJointMode('ankle', 'module-overview')}
               >
                 <Play size={13} fill="currentColor" />
-                <span>Play Narrated Tour</span>
+                <span>Explore 3T MSK Atlas</span>
               </button>
 
               <button type="button" className="mc-btn-subtle" onClick={scrollToLibrary}>
@@ -252,6 +258,55 @@ export function LandingHomePage({
             </div>
           </div>
         </header>
+
+        {/* Flagship Interactive 3D Studios (85%-Canvas Explodable, Reducible, X-Ray & Compare) */}
+        <section className="mc-gallery-section s3d-home-section" aria-labelledby="s3d-studios-heading">
+          <div className="mc-section-head">
+            <div>
+              <span className="mc-eyebrow">CANVAS-FIRST INTERACTIVE 3D STUDIOS</span>
+              <h2 id="s3d-studios-heading" className="mc-section-title">
+                Live 3D Pathology, Fractures &amp; <em>Brain Atlas</em>
+              </h2>
+            </div>
+          </div>
+
+          <div className="s3d-studio-strip">
+            {STUDIO_3D_CATALOG.map((studio) => (
+              <article
+                key={studio.id}
+                role="link"
+                tabIndex={0}
+                className="s3d-home-card"
+                onClick={() => onLaunchStudio3D(studio.id, studio.types[1]?.id ?? studio.types[0].id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    onLaunchStudio3D(studio.id, studio.types[1]?.id ?? studio.types[0].id);
+                  }
+                }}
+              >
+                <div className="s3d-home-top">
+                  <span className="mc-pill-open is-gold">
+                    <Box size={10} /> 3D STUDIO
+                  </span>
+                  <span className="s3d-home-count">{studio.types.length} live 3D types</span>
+                </div>
+                <span className="mc-card-kicker">{studio.regionBadge}</span>
+                <h3 className="mc-card-title">
+                  {studio.titlePrefix}
+                  <em>{studio.titleItalic}</em>
+                </h3>
+                <p className="mc-card-sub">{studio.tagline}</p>
+                <div className="mc-card-footer">
+                  <span>Explode · X-Ray · Compare · Dictation</span>
+                  <span className="mc-card-enter">
+                    Launch <ArrowRight size={13} />
+                  </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </section>
 
         {/* 10-System Organ Classification & Modality Filter Gallery */}
         <section

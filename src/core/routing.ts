@@ -43,6 +43,8 @@ export function modeToSlug(mode: Exclude<AppWorkspaceMode, 'landing'>): string {
       return 'learn';
     case 'subspecialty':
       return 'curriculum';
+    case 'studio3d':
+      return 'studio';
     case 'fullscreen-3d':
       return '3d';
     case 'pathology':
@@ -82,6 +84,16 @@ export function parseRoute(
   }
 
   const [first, second, third] = parts;
+
+  // Interactive 3D Studio: /studio/<studioId> or /studio/<studioId>/<typeId>
+  if (first === 'studio' && second) {
+    return {
+      jointId: 'ankle',
+      mode: 'studio3d',
+      curriculumId: second,
+      slideParam: third,
+    };
+  }
 
   // Multi-organ subspecialty module player: /curriculum/<curriculumId> or /curriculum/<curriculumId>/<slideId>
   if (first === 'curriculum' && second) {
@@ -150,6 +162,11 @@ export function buildRoute(
   curriculumId?: string
 ): string {
   if (mode === 'landing') return '/';
+  if (mode === 'studio3d' && curriculumId) {
+    return slideId && slideId.trim().length > 0
+      ? `/studio/${encodeURIComponent(curriculumId)}/${encodeURIComponent(slideId.trim())}`
+      : `/studio/${encodeURIComponent(curriculumId)}`;
+  }
   if (mode === 'subspecialty' && curriculumId) {
     return slideId && slideId.trim().length > 0
       ? `/curriculum/${encodeURIComponent(curriculumId)}/${encodeURIComponent(slideId.trim())}`

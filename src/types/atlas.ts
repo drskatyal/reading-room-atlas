@@ -64,6 +64,7 @@ export type AppWorkspaceMode =
   | 'module-overview'
   | 'masterclass'
   | 'subspecialty'
+  | 'studio3d'
   | 'anatomy'
   | 'fullscreen-3d'
   | 'pathology'

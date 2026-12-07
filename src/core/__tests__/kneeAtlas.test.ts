@@ -16,7 +16,9 @@ import {
 } from '../../data/anatomyAndReportingData';
 import { ALL_JOINT_ATLASES, ANKLE_ATLAS } from '../../data/joints';
 import { ORDERED_MASTERCLASS_DECKS } from '../../data/masterclassDecks';
+import { STUDIO_3D_CATALOG } from '../../data/studio3dCatalog';
 import { ORGAN_SYSTEMS, SUBSPECIALTY_MODULES } from '../../data/subspecialtyCurriculum';
+import { sliceGeometryByPlane } from '../studio3d/fractureSlicer';
 import {
   buildKneeFellowshipReport,
   KNEE_MODULES,
@@ -455,5 +457,34 @@ describe('ReadingRoom Multi-Joint 3T Atlas & Platform Suite', () => {
         }
       }
     }
+  });
+
+  it('validates all 6 Interactive 3D Studios, /studio routes, and real-time 3D fracture plane slicing', () => {
+    expect(STUDIO_3D_CATALOG).toHaveLength(6);
+
+    expect(parseRoute('/studio/schatzker/II')).toEqual({
+      jointId: 'ankle',
+      mode: 'studio3d',
+      curriculumId: 'schatzker',
+      slideParam: 'ii',
+    });
+    expect(buildRoute('ankle', 'studio3d', undefined, 'II', 'schatzker')).toBe('/studio/schatzker/II');
+
+    for (const studio of STUDIO_3D_CATALOG) {
+      expect(studio.types.length).toBeGreaterThanOrEqual(4);
+      const imgPath = path.join(PUBLIC_ROOT, studio.realCaseImage.replace(/^\//, ''));
+      expect(fs.existsSync(imgPath), `Missing studio real case image: ${imgPath}`).toBe(true);
+      const mp3Path = path.join(PUBLIC_ROOT, studio.audioUrl.replace(/^\//, ''));
+      expect(fs.existsSync(mp3Path), `Missing studio audio: ${mp3Path}`).toBe(true);
+    }
+
+    // Verify 3D fracture plane slicer produces both cortical halves + cancellous caps
+    const box = new THREE.BoxGeometry(2, 2, 2);
+    const sliced = sliceGeometryByPlane(box, new THREE.Vector3(1, 0.2, 0), new THREE.Vector3(0, 0, 0));
+    expect(sliced.positiveCortical.getAttribute('position').count).toBeGreaterThan(0);
+    expect(sliced.negativeCortical.getAttribute('position').count).toBeGreaterThan(0);
+    expect(sliced.positiveCap.getAttribute('position').count).toBeGreaterThan(0);
+    expect(sliced.negativeCap.getAttribute('position').count).toBeGreaterThan(0);
+    box.dispose();
   });
 });

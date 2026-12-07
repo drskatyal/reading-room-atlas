@@ -10,12 +10,15 @@ import { ModuleOverviewPage } from './components/ModuleOverviewPage';
 import { MriReportingGuidePage } from './components/MriReportingGuidePage';
 import { PathologyCaseMriPanel } from './components/PathologyCaseMriPanel';
 import { PathologySidebar } from './components/PathologySidebar';
+import { Studio3DWorkspace } from './components/Studio3DWorkspace';
 import { SubspecialtyModulePlayer } from './components/SubspecialtyModulePlayer';
 import { TopModuleBar } from './components/TopModuleBar';
 import { computeKneeKinematics } from './core/coordinates';
 import { buildRoute, parseRoute } from './core/routing';
+import type { StudioKind } from './core/studio3d/studioSceneBuilder';
 import { ALL_JOINT_ATLASES, getJointAtlas } from './data/joints';
 import { getMasterclassDeck, type MasterclassDeck } from './data/masterclassDecks';
+import { STUDIO_3D_CATALOG, getStudio3DDefinition } from './data/studio3dCatalog';
 import {
   SUBSPECIALTY_MODULES,
   getOrganSystemMeta,
@@ -231,6 +234,31 @@ export function App() {
     [curriculumId]
   );
 
+  // Interactive 3D Studio state (/studio/<studioId>/<typeId>)
+  const [studioId, setStudioId] = useState<StudioKind>(() => {
+    if (initialRoute.mode === 'studio3d' && initialRoute.curriculumId) {
+      const s = getStudio3DDefinition(initialRoute.curriculumId);
+      if (s) return s.id;
+    }
+    return 'schatzker';
+  });
+  const [studioTypeId, setStudioTypeId] = useState<string>(() => {
+    if (initialRoute.mode === 'studio3d' && initialRoute.curriculumId) {
+      const s = getStudio3DDefinition(initialRoute.curriculumId) ?? STUDIO_3D_CATALOG[0];
+      if (initialRoute.slideParam) {
+        const match = s.types.find((t) => t.id.toLowerCase() === initialRoute.slideParam!.toLowerCase());
+        if (match) return match.id;
+      }
+      return s.types[0].id;
+    }
+    return STUDIO_3D_CATALOG[0].types[0].id;
+  });
+
+  const activeStudio = useMemo(
+    () => getStudio3DDefinition(studioId) ?? STUDIO_3D_CATALOG[0],
+    [studioId]
+  );
+
   // Fetch per-joint landmarks JSON whenever active joint changes
   useEffect(() => {
     let cancelled = false;
@@ -317,8 +345,8 @@ export function App() {
         jId,
         mode,
         mode === 'pathology' ? modId : undefined,
-        mode === 'masterclass' || mode === 'subspecialty' ? slideId : undefined,
-        mode === 'subspecialty' ? currId : undefined
+        mode === 'masterclass' || mode === 'subspecialty' || mode === 'studio3d' ? slideId : undefined,
+        mode === 'subspecialty' || mode === 'studio3d' ? currId : undefined
       );
       const currentUrl = `${window.location.pathname}${window.location.search}`;
       if (currentUrl !== nextUrl) {
@@ -713,9 +741,37 @@ export function App() {
     [activeSubspecialty, jointId, pushRoute]
   );
 
+  const launchStudio3D = useCallback(
+    (nextStudioId: StudioKind, typeId?: string, skipPush = false) => {
+      const def = getStudio3DDefinition(nextStudioId) ?? STUDIO_3D_CATALOG[0];
+      const match = typeId
+        ? def.types.find((t) => t.id.toLowerCase() === typeId.toLowerCase()) ?? def.types[0]
+        : def.types[0];
+      setStudioId(def.id);
+      setStudioTypeId(match.id);
+      setWorkspaceMode('studio3d');
+      setIsNarrating(false);
+      pushRoute(jointId, 'studio3d', undefined, skipPush, match.id, def.id);
+    },
+    [jointId, pushRoute]
+  );
+
+  const handleSelectStudioType = useCallback(
+    (nextTypeId: string) => {
+      setStudioTypeId(nextTypeId);
+      pushRoute(jointId, 'studio3d', undefined, false, nextTypeId, activeStudio.id);
+    },
+    [activeStudio.id, jointId, pushRoute]
+  );
+
   useEffect(() => {
     const onPopState = () => {
       const r = parseRoute(window.location.pathname, window.location.search);
+      if (r.mode === 'studio3d' && r.curriculumId) {
+        const s = getStudio3DDefinition(r.curriculumId);
+        launchStudio3D(s ? s.id : 'schatzker', r.slideParam, true);
+        return;
+      }
       if (r.mode === 'subspecialty' && r.curriculumId) {
         launchSubspecialty(r.curriculumId, r.slideParam, false, true);
         return;
@@ -728,7 +784,7 @@ export function App() {
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [switchJointAndMode, launchSubspecialty]);
+  }, [switchJointAndMode, launchSubspecialty, launchStudio3D]);
 
   const handleJumpFromGuide = useCallback(
     (targetMode: 'anatomy' | 'pathology', targetModId?: ModuleId, targetStruct?: StructureId) => {
@@ -750,7 +806,7 @@ export function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (workspaceMode === 'masterclass' || workspaceMode === 'subspecialty') return;
+      if (workspaceMode === 'masterclass' || workspaceMode === 'subspecialty' || workspaceMode === 'studio3d') return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       const key = e.key.toLowerCase();
@@ -833,9 +889,10 @@ export function App() {
   const isModuleOverview = workspaceMode === 'module-overview';
   const isMasterclass = workspaceMode === 'masterclass';
   const isSubspecialty = workspaceMode === 'subspecialty';
+  const isStudio3D = workspaceMode === 'studio3d';
   const isGuidePage = workspaceMode === 'report-guide';
   const isWorkstationHidden =
-    isLanding || isModuleOverview || isMasterclass || isSubspecialty || isGuidePage;
+    isLanding || isModuleOverview || isMasterclass || isSubspecialty || isStudio3D || isGuidePage;
   const isFullScreen3D = workspaceMode === 'fullscreen-3d';
   const hasLeftSidebar =
     workspaceMode === 'anatomy' || workspaceMode === 'pathology' || workspaceMode === 'quiz';
@@ -856,7 +913,7 @@ export function App() {
 
   return (
     <div className="atlas-shell">
-      {!isMasterclass && !isSubspecialty && (
+      {!isMasterclass && !isSubspecialty && !isStudio3D && (
         <TopModuleBar
           activeJoint={jointDef}
           joints={ALL_JOINT_ATLASES}
@@ -878,8 +935,19 @@ export function App() {
             onLaunchSubspecialty={(currId, slideId, autoPlay) =>
               launchSubspecialty(currId, slideId, autoPlay)
             }
+            onLaunchStudio3D={(sId, tId) => launchStudio3D(sId, tId)}
           />
         </main>
+      )}
+
+      {isStudio3D && (
+        <Studio3DWorkspace
+          studioDef={activeStudio}
+          activeTypeId={studioTypeId}
+          onSelectType={handleSelectStudioType}
+          onSwitchStudio={(nextS) => launchStudio3D(nextS)}
+          onExitToLibrary={() => switchJointAndMode(jointId, 'landing')}
+        />
       )}
 
       {isSubspecialty && (
