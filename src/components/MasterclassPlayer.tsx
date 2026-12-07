@@ -3,10 +3,13 @@ import {
   ArrowLeft,
   ArrowRight,
   BookOpen,
+  Check,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Eye,
   EyeOff,
+  GitBranch,
   Headphones,
   Layers2,
   List,
@@ -22,6 +25,7 @@ import {
   X,
 } from 'lucide-react';
 import type { MasterclassDeck, MasterclassSlide } from '../data/masterclassDecks';
+import { RadiologySchematicDrawer } from './RadiologySchematicDrawer';
 import type {
   JointAtlasDefinition,
   LayerSelectMode,
@@ -113,6 +117,8 @@ export function MasterclassPlayer({
 
   const [slidesDrawerOpen, setSlidesDrawerOpen] = useState(false);
   const [layersDrawerOpen, setLayersDrawerOpen] = useState(false);
+  const [schematicOpen, setSchematicOpen] = useState(false);
+  const [copiedReport, setCopiedReport] = useState(false);
   const [notesCollapsed, setNotesCollapsed] = useState(false);
   const [showCaptions, setShowCaptions] = useState(true);
   const [autoAdvance, setAutoAdvance] = useState(true);
@@ -397,6 +403,20 @@ export function MasterclassPlayer({
 
           <button
             type="button"
+            className={`mc-top-btn ${schematicOpen ? 'is-gold-active' : ''}`}
+            onClick={() => {
+              setSchematicOpen((v) => !v);
+              setSlidesDrawerOpen(false);
+              setLayersDrawerOpen(false);
+            }}
+            title="Open First-Principles → Registrar → Consultant Grading & Decision Matrix"
+          >
+            <GitBranch size={13} />
+            <span>Grading</span>
+          </button>
+
+          <button
+            type="button"
             className={`mc-top-btn ${slidesDrawerOpen ? 'is-gold-active' : ''}`}
             onClick={() => {
               setSlidesDrawerOpen((v) => !v);
@@ -548,18 +568,41 @@ export function MasterclassPlayer({
                     ))}
                   </ul>
                   <div className="mc-pearl-box">
-                    <span className="mc-pearl-label">BOARD PEARL</span>
+                    <span className="mc-pearl-label">CONSULTANT PEARL</span>
                     <p>{slide.pearl}</p>
                   </div>
-                  <button
-                    type="button"
-                    className="mc-btn-glass"
-                    onClick={onOpenClassicWorkstation}
-                    style={{ marginTop: 14 }}
-                  >
-                    <Layers2 size={14} />
-                    <span>Open Full Reporting Monograph</span>
-                  </button>
+                  <div className="mc-report-actions">
+                    <button
+                      type="button"
+                      className="mc-btn-gold mc-btn-sm"
+                      onClick={() => {
+                        const template = [
+                          `EXAM: MRI ${jointDef.shortName.toUpperCase()} WITHOUT CONTRAST (3.0T)`,
+                          `TECHNIQUE: Multiplanar T1, PD-FS, and T2-FS / STIR sequences.`,
+                          `FINDINGS:`,
+                          ...jointDef.reportGuide.chapters.map(
+                            (ch) => `- ${ch.title}: Unremarkable. (${ch.lead})`
+                          ),
+                          `IMPRESSION:`,
+                          `1. No acute fracture, high-grade ligament tear, or unstable osteochondral lesion.`,
+                        ].join('\n');
+                        navigator.clipboard?.writeText(template).catch(() => {});
+                        setCopiedReport(true);
+                        window.setTimeout(() => setCopiedReport(false), 2200);
+                      }}
+                    >
+                      {copiedReport ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedReport ? 'Copied Dictation Template' : 'Copy Structured Template'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="mc-btn-glass mc-btn-sm"
+                      onClick={onOpenClassicWorkstation}
+                    >
+                      <Layers2 size={13} />
+                      <span>Full Monograph</span>
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -595,9 +638,17 @@ export function MasterclassPlayer({
                     ))}
                   </ul>
                   <div className="mc-pearl-box">
-                    <span className="mc-pearl-label">BOARD PEARL</span>
+                    <span className="mc-pearl-label">CONSULTANT PEARL</span>
                     <p>{slide.pearl}</p>
                   </div>
+                  <button
+                    type="button"
+                    className="mc-inline-matrix-btn"
+                    onClick={() => setSchematicOpen(true)}
+                  >
+                    <GitBranch size={12} />
+                    <span>Open Grading &amp; Surgical Matrix</span>
+                  </button>
                 </div>
               )}
             </aside>
@@ -907,6 +958,14 @@ export function MasterclassPlayer({
             })}
           </div>
         </aside>
+      )}
+
+      {/* Interactive First-Principles → Registrar → Consultant Grading Matrix */}
+      {schematicOpen && (
+        <RadiologySchematicDrawer
+          jointId={jointDef.id}
+          onClose={() => setSchematicOpen(false)}
+        />
       )}
 
       {/* Presentation Blackout Screen (Key: B) */}

@@ -634,6 +634,10 @@ export const SHOULDER_MASTERCLASS = buildJointDeck(
       mriPlane: 'coronal',
       mriContrast: 'pdfatsat-clinical',
       targetBadge: 'PASTA Undersurface Defect (> 50%)',
+      pathologyCaseImage: '/pathology/shoulder/supraspinatus-tear-mri.jpg',
+      pathologyCaseTitle: 'Oblique Coronal T2 MRI · Full-Thickness Supraspinatus Tear & Effusion',
+      pathologyCaseCaption:
+        'Oblique coronal fluid-sensitive shoulder MRI showing a massive full-thickness retracted supraspinatus tear with fluid-filled subacromial-subdeltoid communication and bare greater tuberosity footprint.',
     },
     {
       id: 'bankart',
@@ -972,6 +976,10 @@ export const HIP_MASTERCLASS = buildJointDeck(
       mriPlane: 'coronal',
       mriContrast: 'pdfatsat-clinical',
       targetBadge: 'Anterosuperior Labrum & Dome',
+      pathologyCaseImage: '/pathology/hip/femoral-head-avn-mri.jpg',
+      pathologyCaseTitle: 'Coronal T2-FS Bilateral Hip MRI · Stage III Right Femoral Head AVN',
+      pathologyCaseCaption:
+        'Coronal fluid-sensitive bilateral hip MRI demonstrating right femoral head osteonecrosis (red arrow) with weight-bearing subchondral flattening, prominent bone marrow edema, and joint effusion.',
     },
     {
       id: 'workstation',
