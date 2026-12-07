@@ -889,6 +889,9 @@ export function App() {
           slideIndex={subspecialtySlideIndex}
           onSelectSlide={handleSelectSubspecialtySlide}
           onExitToLibrary={() => switchJointAndMode(jointId, 'landing')}
+          onLaunch3DShoulder={() =>
+            switchJointAndMode('shoulder', 'pathology', { moduleId: 'bankart-hill-sachs' })
+          }
           autoPlayOnMount={subspecAutoPlay}
         />
       )}

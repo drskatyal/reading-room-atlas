@@ -29,6 +29,7 @@ import type {
   SubspecialtyModule,
   SubspecialtySlide,
 } from '../data/subspecialtyCurriculum';
+import { ShoulderInstabilityInteractive } from './ShoulderInstabilityInteractive';
 
 interface SubspecialtyModulePlayerProps {
   moduleDef: SubspecialtyModule;
@@ -36,6 +37,7 @@ interface SubspecialtyModulePlayerProps {
   slideIndex: number;
   onSelectSlide: (index: number) => void;
   onExitToLibrary: () => void;
+  onLaunch3DShoulder?: () => void;
   autoPlayOnMount?: boolean;
 }
 
@@ -54,6 +56,7 @@ export function SubspecialtyModulePlayer({
   slideIndex,
   onSelectSlide,
   onExitToLibrary,
+  onLaunch3DShoulder,
   autoPlayOnMount = false,
 }: SubspecialtyModulePlayerProps) {
   const slide: SubspecialtySlide = moduleDef.slides[slideIndex] ?? moduleDef.slides[0];
@@ -404,7 +407,9 @@ export function SubspecialtyModulePlayer({
 
         {/* Right Full-Bleed Unclipped Clinical Stage */}
         <section className="subspec-stage-pane" aria-label="Clinical imaging and decision stage">
-          {slide.kind === 'grading' ? (
+          {slide.kind === 'interactive-shoulder' ? (
+            <ShoulderInstabilityInteractive onLaunch3DShoulder={onLaunch3DShoulder} />
+          ) : slide.kind === 'grading' ? (
             <div className="subspec-stage-scroll">
               <div className="subspec-stage-header">
                 <span className="mc-eyebrow">{moduleDef.gradingMatrix.eyebrow}</span>

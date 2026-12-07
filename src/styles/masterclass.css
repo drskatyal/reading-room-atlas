@@ -2779,3 +2779,353 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ============================================================================
+ * SHOULDER INSTABILITY INTERACTIVE 3D-SYNCED MONOGRAPH (.si-*)
+ * ============================================================================ */
+
+.si-root {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: radial-gradient(circle at 30% 20%, rgba(228, 195, 122, 0.045), #04060d 70%);
+}
+
+.si-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--mc-border);
+  background: rgba(11, 15, 29, 0.9);
+  flex-shrink: 0;
+}
+
+.si-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.si-tab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--mc-border-strong);
+  background: rgba(243, 239, 230, 0.03);
+  color: var(--mc-muted);
+  font-size: 12px;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+
+.si-tab-btn:hover {
+  border-color: var(--mc-gold-border);
+  color: var(--mc-ivory);
+}
+
+.si-tab-btn.is-active {
+  background: var(--mc-gold-soft);
+  border-color: var(--mc-gold);
+  color: var(--mc-gold-bright);
+  font-weight: 600;
+}
+
+.si-3d-launch {
+  height: 30px;
+  padding: 0 13px;
+  font-size: 11.5px;
+}
+
+.si-clock-layout {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 18px;
+  padding: 18px 22px;
+  overflow-y: auto;
+  align-items: center;
+}
+
+.si-clock-canvas {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.si-clock-svg {
+  width: 100%;
+  max-width: 310px;
+  height: auto;
+  overflow: visible;
+}
+
+.si-clock-arc {
+  cursor: pointer;
+  transition: stroke-width 0.16s ease, opacity 0.16s ease;
+}
+
+.si-clock-arc:hover {
+  opacity: 0.9;
+}
+
+.si-sector-pills {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+}
+
+.si-sector-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--mc-border-strong);
+  background: rgba(15, 20, 38, 0.72);
+  color: var(--mc-muted);
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+}
+
+.si-sector-pill.is-active {
+  color: var(--mc-ivory);
+  background: rgba(243, 239, 230, 0.08);
+}
+
+.si-sector-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.si-clock-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  border: 1px solid var(--mc-border-strong);
+  background: rgba(11, 15, 29, 0.88);
+}
+
+.si-sector-badge {
+  align-self: flex-start;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid;
+  font-family: var(--mc-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+}
+
+.si-detail-title {
+  margin: 0;
+  font-family: var(--mc-font-display);
+  font-size: 24px;
+  font-weight: 500;
+  color: var(--mc-ivory);
+}
+
+.si-detail-block {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(243, 239, 230, 0.03);
+  border: 1px solid var(--mc-border);
+}
+
+.si-detail-block.is-highlight {
+  background: var(--mc-gold-soft);
+  border-color: var(--mc-gold-border);
+}
+
+.si-detail-block p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--mc-ivory);
+}
+
+/* Taxonomy Grid */
+.si-taxonomy-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.si-tax-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.si-lesion-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.si-lesion-card {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--mc-border-strong);
+  background: rgba(11, 15, 29, 0.88);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.si-lesion-head h4 {
+  margin: 3px 0 0;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--mc-ivory);
+}
+
+.si-lesion-svg {
+  width: 100%;
+  height: 86px;
+  border-radius: 8px;
+  background: rgba(4, 6, 13, 0.85);
+  border: 1px solid var(--mc-border);
+}
+
+.si-lesion-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.8px;
+  line-height: 1.45;
+  color: var(--mc-muted);
+}
+
+.si-lesion-meta strong {
+  color: var(--mc-ivory);
+}
+
+.si-lesion-impact {
+  color: var(--mc-gold-bright);
+}
+
+/* Glenoid Track Calculator */
+.si-track-wrap {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.si-track-card {
+  width: 100%;
+  max-width: 680px;
+  padding: 22px 24px;
+  border-radius: 14px;
+  border: 1px solid var(--mc-border-strong);
+  background: rgba(11, 15, 29, 0.92);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.si-track-formula {
+  margin: 0;
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  color: var(--mc-gold);
+}
+
+.si-sliders {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.si-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.si-slider-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  color: var(--mc-ivory);
+}
+
+.si-slider-head strong {
+  font-family: var(--mc-font-mono);
+  color: var(--mc-gold-bright);
+}
+
+.si-slider-row input[type='range'] {
+  width: 100%;
+  accent-color: var(--mc-gold);
+}
+
+.si-track-verdict {
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.si-track-verdict.is-ontrack {
+  background: rgba(52, 211, 153, 0.12);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #6ee7b7;
+}
+
+.si-track-verdict.is-offtrack {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.5);
+  color: #fda4af;
+}
+
+.si-verdict-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--mc-font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.si-track-verdict p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--mc-ivory);
+}
+
+@media (max-width: 960px) {
+  .si-clock-layout,
+  .si-lesion-grid {
+    grid-template-columns: 1fr;
+  }
+}
