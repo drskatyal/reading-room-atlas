@@ -144,19 +144,25 @@ function carvePlateauPlug(
   const wX = tb.max.x - tb.min.x;
   const dZ = tb.max.z - tb.min.z;
 
-  // 1. Medial boundary of lateral depressed plug (near intercondylar eminence) — leaves medial plateau 100% intact!
-  const cutMed = sliceGeometryByPlane(
+  // 1. Horizontal subchondral floor cut first so the entire tibial shaft below topY - 0.34 stays 100% seamless!
+  const cutFloor = sliceGeometryByPlane(
     sourceTibia,
-    new THREE.Vector3(latSign, 0, 0),
-    new THREE.Vector3(latSign * wX * 0.09, topY - 0.16, 0)
+    new THREE.Vector3(0, 1, 0),
+    new THREE.Vector3(0, topY - 0.34, 0)
   );
-  // 2. Outer lateral rim boundary (leaves intact rim in Type III, meets wedge in Type II)
+  // 2. Medial boundary of lateral depressed plug (near intercondylar eminence)
+  const cutMed = sliceGeometryByPlane(
+    cutFloor.positiveCortical,
+    new THREE.Vector3(latSign, 0, 0),
+    new THREE.Vector3(latSign * wX * 0.1, topY - 0.16, 0)
+  );
+  // 3. Outer lateral rim boundary (leaves intact rim in Type III, meets wedge in Type II)
   const cutOuter = sliceGeometryByPlane(
     cutMed.positiveCortical,
     new THREE.Vector3(-latSign, 0, 0),
     new THREE.Vector3(latSign * wX * 0.36, topY - 0.16, 0)
   );
-  // 3. Anterior/posterior trim so plug sits cleanly in central lateral plateau
+  // 4. Anterior/posterior trim so plug sits cleanly in central lateral plateau
   const cutAnt = sliceGeometryByPlane(
     cutOuter.positiveCortical,
     new THREE.Vector3(0, 0, -1),
@@ -167,26 +173,20 @@ function carvePlateauPlug(
     new THREE.Vector3(0, 0, 1),
     new THREE.Vector3(0, topY - 0.16, -dZ * 0.24)
   );
-  // 4. Horizontal subchondral floor cut ONLY on the carved lateral column (zero seam across medial plateau!)
-  const cutFloor = sliceGeometryByPlane(
-    cutPost.positiveCortical,
-    new THREE.Vector3(0, 1, 0),
-    new THREE.Vector3(0, topY - 0.34, 0)
-  );
 
   const hostCortical = mergeGeometriesSimple([
+    cutFloor.negativeCortical,
     cutMed.negativeCortical,
     cutOuter.negativeCortical,
     cutAnt.negativeCortical,
     cutPost.negativeCortical,
-    cutFloor.negativeCortical,
   ]);
+  // Only include the vertical walls of the carved depression cavity (never the full-width floor cap)
   const hostCaps = mergeGeometriesSimple([
-    cutFloor.negativeCap,
-    cutAnt.negativeCap,
-    cutPost.negativeCap,
+    cutMed.negativeCap,
+    cutOuter.negativeCap,
   ]);
-  const plugCortical = cutFloor.positiveCortical;
+  const plugCortical = cutPost.positiveCortical;
   const plugCaps = mergeGeometriesSimple([
     cutFloor.positiveCap,
     cutMed.positiveCap,

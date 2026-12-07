@@ -470,10 +470,13 @@ function Studio3DViewport({
               Number(Boolean(b.isPathologyAccent || b.pinSublabel)) -
               Number(Boolean(a.isPathologyAccent || a.pinSublabel))
           );
+          const seenPinLabels = new Set<string>();
           for (const p of ordered) {
             if (p.isNeighbor || p.isGlassCortex || !p.group.visible) continue;
             if (hasAccents && st.studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) continue;
+            if (seenPinLabels.has(p.label)) continue;
             if (nextPins.length >= 3) break;
+            seenPinLabels.add(p.label);
             tmpWorld.copy(p.pinLocalPos);
             p.group.localToWorld(tmpWorld);
             tmpWorld.project(camera);
