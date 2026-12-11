@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { Drawer } from 'vaul';
 import {
   ArrowLeft,
   Camera,
@@ -18,9 +18,11 @@ import {
   Layers,
   MoreHorizontal,
   Palette,
+  PanelRight,
   Pause,
   Play,
   RotateCcw,
+  Ruler,
   Scan,
   Scissors,
   SlidersHorizontal,
@@ -30,14 +32,23 @@ import {
 import {
   applyStudioMaterialState,
   buildStudio3DScene,
+  type BrainInteriorMode,
   type BuiltStudioScene,
   type StudioKind,
 } from '../core/studio3d/studioSceneBuilder';
+import {
+  attachStudioLighting,
+  createSoftboxEnvironment,
+  createStudioPostPipeline,
+  enableBvhRaycasting,
+  type StudioPostPipeline,
+} from '../core/studio3d/studioRenderer';
 import {
   STUDIO_3D_CATALOG,
   type Studio3DDefinition,
   type StudioCameraView,
 } from '../data/studio3dCatalog';
+import { getRadiologistDepth } from '../data/studio3dClinicalDepth';
 
 interface Studio3DWorkspaceProps {
   studioDef: Studio3DDefinition;
@@ -47,16 +58,18 @@ interface Studio3DWorkspaceProps {
   onExitToLibrary: () => void;
 }
 
-interface ProjectedPin {
+interface MarginCallout {
   id: string;
   label: string;
   sublabel?: string;
-  x: number;
-  y: number;
-  visible: boolean;
+  anchorX: number;
+  anchorY: number;
+  labelY: number;
+  side: 'left' | 'right';
 }
 
 type SliceAxis = 'coronal' | 'sagittal' | 'axial';
+type AnatomicalFocus = 'together' | 'glenoid' | 'humerus';
 
 interface ViewportProps {
   studioId: StudioKind;
@@ -68,22 +81,82 @@ interface ViewportProps {
   xray: boolean;
   colorFragments: boolean;
   showNeighbors: boolean;
-  showPins: boolean;
+  showLabels: boolean;
   animateMotion: boolean;
+  manualTimeline: number | null;
+  onTimelineProgress?: (t: number) => void;
   sliceEnabled: boolean;
-  slicePos: number; // -1 to 1
+  slicePos: number;
   sliceAxis: SliceAxis;
+  anatomicalFocus: AnatomicalFocus;
+  brainViewMode: BrainInteriorMode;
+  caliperMode: boolean;
+  caliperClearTrigger: number;
   peeledIds: ReadonlySet<string>;
   onPeelPart?: (partId: string) => void;
   onHoverPart?: (label: string | null) => void;
+  onCaliperUpdate?: (mm: number | null, pointCount: number) => void;
   compactBadge?: string;
   onRemoveCompare?: () => void;
+}
+
+function evaluateCutoutVideoTimeline(tNorm: number): {
+  disp: number;
+  highlight: number;
+  phaseLabel: string;
+} {
+  const t = ((tNorm % 1) + 1) % 1;
+  const smooth = (u: number) => {
+    const c = Math.max(0, Math.min(1, u));
+    return c * c * (3 - 2 * c);
+  };
+
+  if (t < 0.14) {
+    return { disp: 0, highlight: 0, phaseLabel: 'Intact' };
+  }
+  if (t < 0.28) {
+    const u = (t - 0.14) / 0.14;
+    return { disp: smooth(u) * 0.08, highlight: smooth(u), phaseLabel: 'Pathology' };
+  }
+  if (t < 0.54) {
+    const u = (t - 0.28) / 0.26;
+    return { disp: 0.08 + smooth(u) * 0.92, highlight: 1 - smooth(u) * 0.55, phaseLabel: 'Cut-Out' };
+  }
+  if (t < 0.78) {
+    return { disp: 1.0, highlight: 0.42, phaseLabel: 'Cut-Out' };
+  }
+  const u = (t - 0.78) / 0.22;
+  return { disp: 1 - smooth(u), highlight: (1 - smooth(u)) * 0.42, phaseLabel: 'Reducing' };
 }
 
 function getSliceNormal(axis: SliceAxis): THREE.Vector3 {
   if (axis === 'sagittal') return new THREE.Vector3(-1, 0, 0);
   if (axis === 'axial') return new THREE.Vector3(0, -1, 0);
   return new THREE.Vector3(0, 0, -1);
+}
+
+function computeFocusedBounds(
+  built: BuiltStudioScene | null,
+  focus: AnatomicalFocus
+): { center: THREE.Vector3; radius: number } {
+  if (!built) return { center: new THREE.Vector3(0, 0, 0), radius: 1.8 };
+  if (focus === 'together') {
+    return { center: built.center.clone(), radius: built.boundingRadius };
+  }
+  const box = new THREE.Box3();
+  let count = 0;
+  for (const p of built.parts) {
+    if (p.anatomicalGroup === focus) {
+      box.expandByObject(p.group);
+      count++;
+    }
+  }
+  if (count === 0 || box.isEmpty()) {
+    return { center: built.center.clone(), radius: built.boundingRadius };
+  }
+  const sphere = new THREE.Sphere();
+  box.getBoundingSphere(sphere);
+  return { center: sphere.center.clone(), radius: Math.max(sphere.radius, 0.9) };
 }
 
 function computeFramedCamera(
@@ -94,8 +167,8 @@ function computeFramedCamera(
   const dir = new THREE.Vector3(...view.pos)
     .sub(new THREE.Vector3(...view.target))
     .normalize();
-  // Museum-grade 3.35x radius distance ensures generous darkroom negative space on all sides
-  const dist = Math.max(radius * 3.35, 5.2);
+  // Generous 3.35x radius framing preserves >= 45% calm negative space while keeping anatomy bold
+  const dist = Math.max(radius * 3.35, 3.8);
   return {
     pos: center.clone().addScaledVector(dir, dist),
     target: center.clone(),
@@ -112,36 +185,56 @@ function Studio3DViewport({
   xray,
   colorFragments,
   showNeighbors,
-  showPins,
+  showLabels,
   animateMotion,
+  manualTimeline,
+  onTimelineProgress,
   sliceEnabled,
   slicePos,
   sliceAxis,
+  anatomicalFocus,
+  brainViewMode,
+  caliperMode,
+  caliperClearTrigger,
   peeledIds,
   onPeelPart,
   onHoverPart,
+  onCaliperUpdate,
   compactBadge,
   onRemoveCompare,
 }: ViewportProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const pipelineRef = useRef<StudioPostPipeline | null>(null);
   const builtRef = useRef<BuiltStudioScene | null>(null);
   const clipPlaneRef = useRef<THREE.Plane>(new THREE.Plane(new THREE.Vector3(0, 0, -1), 10));
   const hoveredIdRef = useRef<string | null>(null);
+
+  // Caliper 3D overlay objects
+  const caliperGroupRef = useRef<THREE.Group | null>(null);
+  const caliperPtsRef = useRef<THREE.Vector3[]>([]);
+
   const onPeelRef = useRef(onPeelPart);
   const onHoverRef = useRef(onHoverPart);
-  onPeelRef.current = onPeelPart;
-  onHoverRef.current = onHoverPart;
+  const onCaliperRef = useRef(onCaliperUpdate);
+  const onTimelineRef = useRef(onTimelineProgress);
+  useEffect(() => {
+    onPeelRef.current = onPeelPart;
+    onHoverRef.current = onHoverPart;
+    onCaliperRef.current = onCaliperUpdate;
+    onTimelineRef.current = onTimelineProgress;
+  }, [onPeelPart, onHoverPart, onCaliperUpdate, onTimelineProgress]);
 
   const springRef = useRef({
     disp: displaced ? 1 : 0,
     dispVel: 0,
     expl: exploded ? 1 : 0,
     explVel: 0,
-    motionPhase: 0,
+    videoT: 0.24,
   });
-  const [pins, setPins] = useState<ProjectedPin[]>([]);
+  const [marginCallouts, setMarginCallouts] = useState<MarginCallout[]>([]);
+  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 1280, h: 660 });
   const [loading, setLoading] = useState(true);
 
   const stateRef = useRef({
@@ -150,15 +243,39 @@ function Studio3DViewport({
     xray,
     colorFragments,
     showNeighbors,
-    showPins,
+    showLabels,
     animateMotion,
+    manualTimeline,
     sliceEnabled,
     slicePos,
     sliceAxis,
+    anatomicalFocus,
+    brainViewMode,
+    caliperMode,
     peeledIds,
     studioId,
     cameraView,
   });
+
+  const clearCaliperVisuals = useCallback(() => {
+    caliperPtsRef.current = [];
+    const grp = caliperGroupRef.current;
+    if (grp) {
+      while (grp.children.length > 0) {
+        const ch = grp.children[0];
+        grp.remove(ch);
+        if ((ch as THREE.Mesh).geometry) (ch as THREE.Mesh).geometry.dispose();
+        const mat = (ch as THREE.Mesh).material;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else if (mat) mat.dispose();
+      }
+    }
+    onCaliperRef.current?.(null, 0);
+  }, []);
+
+  useEffect(() => {
+    clearCaliperVisuals();
+  }, [caliperClearTrigger, caliperMode, studioId, typeId, clearCaliperVisuals]);
 
   useEffect(() => {
     stateRef.current = {
@@ -167,11 +284,15 @@ function Studio3DViewport({
       xray,
       colorFragments,
       showNeighbors,
-      showPins,
+      showLabels,
       animateMotion,
+      manualTimeline,
       sliceEnabled,
       slicePos,
       sliceAxis,
+      anatomicalFocus,
+      brainViewMode,
+      caliperMode,
       peeledIds,
       studioId,
       cameraView,
@@ -179,6 +300,8 @@ function Studio3DViewport({
     if (rendererRef.current) {
       rendererRef.current.localClippingEnabled = sliceEnabled;
     }
+    pipelineRef.current?.setXrayMode(xray);
+
     const radius = builtRef.current?.boundingRadius ?? 1.8;
     clipPlaneRef.current.normal.copy(getSliceNormal(sliceAxis));
     clipPlaneRef.current.constant = sliceEnabled ? slicePos * radius * 1.15 : 100;
@@ -190,15 +313,22 @@ function Studio3DViewport({
         showNeighbors,
         peeledIds,
         hoveredId: hoveredIdRef.current,
+        anatomicalFocus,
+        brainViewMode,
       });
-      // Attach clipping plane to every mesh material when Cutaway Slice is active
       for (const p of builtRef.current.parts) {
+        const isNeuroShell = p.brainLayer === 'right-shell' || p.brainLayer === 'left-shell';
+        const isNeuroDeepOrLesion = p.brainLayer === 'deep-core' || p.brainLayer === 'lesion';
+        const shouldClip = sliceEnabled && !isNeuroDeepOrLesion;
         const mats = [...p.corticalMeshes, ...p.cancellousMeshes].map(
           (m) => m.material as THREE.Material
         );
         for (const mt of mats) {
-          mt.clippingPlanes = sliceEnabled ? [clipPlaneRef.current] : [];
-          mt.clipShadows = sliceEnabled;
+          mt.clippingPlanes = shouldClip ? [clipPlaneRef.current] : [];
+          mt.clipShadows = shouldClip;
+          if (mt.userData?.kind === 'cortical') {
+            mt.side = shouldClip || isNeuroShell ? THREE.DoubleSide : THREE.FrontSide;
+          }
         }
       }
     }
@@ -208,11 +338,15 @@ function Studio3DViewport({
     xray,
     colorFragments,
     showNeighbors,
-    showPins,
+    showLabels,
     animateMotion,
+    manualTimeline,
     sliceEnabled,
     slicePos,
     sliceAxis,
+    anatomicalFocus,
+    brainViewMode,
+    caliperMode,
     peeledIds,
     studioId,
     cameraView,
@@ -225,43 +359,55 @@ function Studio3DViewport({
   });
 
   useEffect(() => {
-    const center = builtRef.current?.center ?? new THREE.Vector3(0, 0, 0);
-    const radius = builtRef.current?.boundingRadius ?? 1.8;
+    const { center, radius } = computeFocusedBounds(builtRef.current, anatomicalFocus);
     const framed = computeFramedCamera(cameraView, center, radius);
     camTargetRef.current = { pos: framed.pos, target: framed.target, active: true };
-  }, [cameraView, cameraTrigger]);
+  }, [cameraView, cameraTrigger, anatomicalFocus]);
 
-  // Persistent WebGLRenderer & OrbitControls
+  // Persistent WebGL2 + N8AO Composer + Photographic Softbox IBL
   useEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     let disposed = false;
 
+    enableBvhRaycasting();
+
     const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#0a0e18');
     sceneRef.current = scene;
+
+    const caliperGroup = new THREE.Group();
+    caliperGroup.name = '__caliper-group';
+    scene.add(caliperGroup);
+    caliperGroupRef.current = caliperGroup;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: true,
+      alpha: false,
       powerPreference: 'high-performance',
+      stencil: false,
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.localClippingEnabled = stateRef.current.sliceEnabled;
     rendererRef.current = renderer;
     host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
-    // Museum-grade PMREM studio IBL reflections so cortical ivory, trabecular marrow, and glass cortex pop
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    // Photographic Studio Softbox PMREM Environment
+    const envTex = createSoftboxEnvironment(renderer);
     scene.environment = envTex;
-    scene.environmentIntensity = 0.62;
-    pmrem.dispose();
+    scene.environmentIntensity = 0.72;
+    attachStudioLighting(scene);
 
-    const camera = new THREE.PerspectiveCamera(34, 1, 0.05, 80);
+    const initW = Math.max(host.clientWidth, 2);
+    const initH = Math.max(host.clientHeight, 2);
+    const camera = new THREE.PerspectiveCamera(34, initW / initH, 0.05, 80);
     camera.position.set(0, 0.4, 7.6);
+
+    const pipeline = createStudioPostPipeline(renderer, scene, camera, initW, initH);
+    pipeline.setXrayMode(stateRef.current.xray);
+    pipelineRef.current = pipeline;
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
@@ -277,24 +423,14 @@ function Studio3DViewport({
       userOrbiting = false;
     });
 
-    scene.add(new THREE.HemisphereLight('#dceaff', '#141c32', 0.92));
-    const keyLight = new THREE.DirectionalLight('#fff7eb', 1.65);
-    keyLight.position.set(4.8, 6.8, 5.5);
-    scene.add(keyLight);
-    const rimLight = new THREE.DirectionalLight('#7db8ff', 0.96);
-    rimLight.position.set(-5.2, 3.2, -5.0);
-    scene.add(rimLight);
-    const fillLight = new THREE.DirectionalLight('#f4d4a2', 0.42);
-    fillLight.position.set(-3.2, -3.0, 4.2);
-    scene.add(fillLight);
-
-    // Raycast Click-to-Peel + Hover structure inspection
+    // BVH-accelerated Raycasting for Hover, Click-to-Peel, and Caliper mm Measurement
     const raycaster = new THREE.Raycaster();
+    (raycaster as THREE.Raycaster & { firstHitOnly?: boolean }).firstHitOnly = true;
     const pointerNdc = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
 
-    const pickPart = (clientX: number, clientY: number) => {
+    const raycastSpecimen = (clientX: number, clientY: number) => {
       const built = builtRef.current;
       if (!built) return null;
       const rect = renderer.domElement.getBoundingClientRect();
@@ -305,26 +441,65 @@ function Studio3DViewport({
       const targets: THREE.Object3D[] = [];
       for (const p of built.parts) {
         if (!p.group.visible || p.isNeighbor) continue;
-        targets.push(...p.corticalMeshes);
+        targets.push(...p.corticalMeshes, ...p.cancellousMeshes);
       }
       const hits = raycaster.intersectObjects(targets, false);
       if (hits.length === 0) return null;
-      const pid = hits[0].object.userData?.partId as string | undefined;
-      return pid ? built.parts.find((p) => p.id === pid) ?? null : null;
+      const hit = hits[0];
+      const pid = hit.object.userData?.partId as string | undefined;
+      const part = pid ? built.parts.find((p) => p.id === pid) ?? null : null;
+      return { part, point: hit.point.clone() };
+    };
+
+    const addCaliperPoint = (pt: THREE.Vector3) => {
+      const grp = caliperGroupRef.current;
+      const built = builtRef.current;
+      if (!grp || !built) return;
+
+      if (caliperPtsRef.current.length >= 2) {
+        clearCaliperVisuals();
+      }
+      caliperPtsRef.current.push(pt);
+
+      const dotGeo = new THREE.OctahedronGeometry(0.038, 1);
+      const dotMat = new THREE.MeshBasicMaterial({ color: '#e7cca0', depthTest: false });
+      const dot = new THREE.Mesh(dotGeo, dotMat);
+      dot.position.copy(pt);
+      dot.renderOrder = 20;
+      grp.add(dot);
+
+      if (caliperPtsRef.current.length === 2) {
+        const [a, b] = caliperPtsRef.current;
+        const lineGeo = new THREE.BufferGeometry().setFromPoints([a, b]);
+        const lineMat = new THREE.LineBasicMaterial({ color: '#e7cca0', depthTest: false });
+        const line = new THREE.Line(lineGeo, lineMat);
+        line.renderOrder = 19;
+        grp.add(line);
+
+        const distMm = a.distanceTo(b) * built.mmPerUnit;
+        onCaliperRef.current?.(Math.round(distMm * 10) / 10, 2);
+      } else {
+        onCaliperRef.current?.(null, 1);
+      }
     };
 
     const onPointerDown = (e: PointerEvent) => {
       downX = e.clientX;
       downY = e.clientY;
     };
+
     const onPointerMove = (e: PointerEvent) => {
       if (userOrbiting) return;
-      const hit = pickPart(e.clientX, e.clientY);
-      const nextId = hit?.id ?? null;
+      if (stateRef.current.caliperMode) {
+        renderer.domElement.style.cursor = 'crosshair';
+        return;
+      }
+      const res = raycastSpecimen(e.clientX, e.clientY);
+      const nextId = res?.part?.id ?? null;
       if (nextId !== hoveredIdRef.current) {
         hoveredIdRef.current = nextId;
         renderer.domElement.style.cursor = nextId ? 'pointer' : 'grab';
-        onHoverRef.current?.(hit ? hit.label : null);
+        onHoverRef.current?.(res?.part ? res.part.label : null);
         if (builtRef.current) {
           applyStudioMaterialState(builtRef.current.parts, {
             xray: stateRef.current.xray,
@@ -332,24 +507,32 @@ function Studio3DViewport({
             showNeighbors: stateRef.current.showNeighbors,
             peeledIds: stateRef.current.peeledIds,
             hoveredId: nextId,
+            anatomicalFocus: stateRef.current.anatomicalFocus,
           });
         }
       }
     };
+
     const onPointerUp = (e: PointerEvent) => {
       const distSq = (e.clientX - downX) ** 2 + (e.clientY - downY) ** 2;
-      if (distSq > 25) return; // Dragged camera, not a peel click
-      const hit = pickPart(e.clientX, e.clientY);
-      if (hit && onPeelRef.current) {
+      if (distSq > 25) return;
+      const res = raycastSpecimen(e.clientX, e.clientY);
+      if (!res) return;
+      if (stateRef.current.caliperMode) {
+        addCaliperPoint(res.point);
+        return;
+      }
+      if (res.part && onPeelRef.current) {
         hoveredIdRef.current = null;
         onHoverRef.current?.(null);
-        onPeelRef.current(hit.id);
+        onPeelRef.current(res.part.id);
       }
     };
+
     const onPointerLeave = () => {
       if (hoveredIdRef.current) {
         hoveredIdRef.current = null;
-        renderer.domElement.style.cursor = 'grab';
+        renderer.domElement.style.cursor = stateRef.current.caliperMode ? 'crosshair' : 'grab';
         onHoverRef.current?.(null);
         if (builtRef.current) {
           applyStudioMaterialState(builtRef.current.parts, {
@@ -358,6 +541,7 @@ function Studio3DViewport({
             showNeighbors: stateRef.current.showNeighbors,
             peeledIds: stateRef.current.peeledIds,
             hoveredId: null,
+            anatomicalFocus: stateRef.current.anatomicalFocus,
           });
         }
       }
@@ -370,11 +554,12 @@ function Studio3DViewport({
     renderer.domElement.addEventListener('pointerleave', onPointerLeave);
 
     const resize = () => {
-      const w = Math.max(host.clientWidth, 1);
-      const h = Math.max(host.clientHeight, 1);
+      const w = Math.max(host.clientWidth, 2);
+      const h = Math.max(host.clientHeight, 2);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
+      pipeline.setSize(w, h);
+      setViewportSize({ w, h });
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -400,17 +585,22 @@ function Studio3DViewport({
       const st = stateRef.current;
       const sp = springRef.current;
 
-      // Live Motion Animation: deliberate dwell at Reduced & Displaced + gentle inspection sway
       let dispTarget = st.displaced ? 1 : 0;
-      if (st.animateMotion) {
-        sp.motionPhase += dt * 1.25;
-        const rawWave = 0.5 - 0.5 * Math.cos(sp.motionPhase);
-        const clamped = Math.max(0, Math.min(1, (rawWave - 0.14) / 0.72));
-        dispTarget = clamped * clamped * (3 - 2 * clamped);
+      let cutoutGlow = 0;
+
+      if (st.manualTimeline !== null) {
+        sp.videoT = st.manualTimeline;
+        const evalRes = evaluateCutoutVideoTimeline(sp.videoT);
+        dispTarget = evalRes.disp;
+        cutoutGlow = evalRes.highlight;
+      } else if (st.animateMotion) {
+        sp.videoT = (sp.videoT + dt / 7.2) % 1;
+        const evalRes = evaluateCutoutVideoTimeline(sp.videoT);
+        dispTarget = evalRes.disp;
+        cutoutGlow = evalRes.highlight;
       }
       const explTarget = st.exploded ? 1 : 0;
 
-      // Critically-damped spring physics
       const k = 120;
       const d = 19;
       sp.dispVel += ((dispTarget - sp.disp) * k - sp.dispVel * d) * dt;
@@ -432,72 +622,103 @@ function Studio3DViewport({
 
       const built = builtRef.current;
       if (built) {
-        if (st.animateMotion && !userOrbiting) {
-          const targetYaw = Math.sin(sp.motionPhase * 0.42) * 0.28;
-          built.root.rotation.y += (targetYaw - built.root.rotation.y) * Math.min(1, dt * 4.5);
+        if (st.animateMotion && !userOrbiting && !st.caliperMode) {
+          const targetYaw = Math.sin(sp.videoT * Math.PI * 2) * 0.16;
+          built.root.rotation.y += (targetYaw - built.root.rotation.y) * Math.min(1, dt * 4.0);
         } else if (!st.animateMotion) {
           built.root.rotation.y += (0 - built.root.rotation.y) * Math.min(1, dt * 6);
         }
 
         for (const p of built.parts) {
-          tmpPos.copy(p.basePos).lerp(p.displacedPos, sp.disp);
+          // For 3D Brain Studios, ONLY slide the Right Hemisphere shell open in 'open' mode!
+          // In 'axial', 'coronal', and 'glass' modes, keep both hemispheres aligned symmetrically.
+          const partDisp = p.brainLayer === 'right-shell' && st.brainViewMode !== 'open' ? 0 : sp.disp;
+
+          tmpPos.copy(p.basePos).lerp(p.displacedPos, partDisp);
           tmpPos.addScaledVector(p.explodePos, sp.expl);
           p.group.position.copy(tmpPos);
 
           targetQuat.setFromEuler(p.displacedRot);
-          tmpQuat.copy(baseQuat).slerp(targetQuat, Math.max(0, Math.min(1.15, sp.disp)));
+          tmpQuat.copy(baseQuat).slerp(targetQuat, Math.max(0, Math.min(1.15, partDisp)));
           p.group.quaternion.copy(tmpQuat);
 
           tmpScale.set(1, 1, 1).lerp(p.displacedScale, Math.max(0, Math.min(1.15, sp.disp)));
           p.group.scale.copy(tmpScale);
+
+          // Subtle surgical cut-line highlight glow on the fragment right as it separates from bone
+          if (p.isCutoutFragment && p.brainLayer !== 'right-shell' && !st.xray && hoveredIdRef.current !== p.id) {
+            for (const m of p.corticalMeshes) {
+              const mt = m.material;
+              if (mt instanceof THREE.MeshPhysicalMaterial || mt instanceof THREE.MeshStandardMaterial) {
+                mt.emissive.set('#6e1e26');
+                mt.emissiveIntensity = cutoutGlow * 0.38;
+              }
+            }
+          }
         }
       }
 
       controls.update();
-      renderer.render(scene, camera);
+      pipeline.render(dt);
 
       frameCount++;
+      if (st.animateMotion && st.manualTimeline === null && frameCount % 6 === 0) {
+        onTimelineRef.current?.(sp.videoT);
+      }
       if (built && frameCount % 3 === 0) {
-        if (!st.showPins) {
-          setPins((prev) => (prev.length ? [] : prev));
+        if (!st.showLabels) {
+          setMarginCallouts((prev) => (prev.length ? [] : prev));
         } else {
           const w = host.clientWidth;
           const h = host.clientHeight;
-          const nextPins: ProjectedPin[] = [];
           const hasAccents = built.parts.some((bp) => bp.isPathologyAccent || bp.pinSublabel);
           const ordered = [...built.parts].sort(
             (a, b) =>
               Number(Boolean(b.isPathologyAccent || b.pinSublabel)) -
               Number(Boolean(a.isPathologyAccent || a.pinSublabel))
           );
-          const seenPinLabels = new Set<string>();
+
+          const rawItems: MarginCallout[] = [];
+          const seen = new Set<string>();
           for (const p of ordered) {
             if (p.isNeighbor || p.isGlassCortex || !p.group.visible) continue;
-            if (hasAccents && st.studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) continue;
-            if (seenPinLabels.has(p.label)) continue;
-            if (nextPins.length >= 3) break;
-            seenPinLabels.add(p.label);
+            if (hasAccents && st.studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) {
+              continue;
+            }
+            if (seen.has(p.label)) continue;
+            if (rawItems.length >= 4) break;
+            seen.add(p.label);
+
             tmpWorld.copy(p.pinLocalPos);
             p.group.localToWorld(tmpWorld);
             tmpWorld.project(camera);
+            if (tmpWorld.z >= 1) continue;
+
             const sx = (tmpWorld.x * 0.5 + 0.5) * w;
-            let sy = (-tmpWorld.y * 0.5 + 0.5) * h;
-            for (const existing of nextPins) {
-              if (Math.abs(existing.x - sx) < 185 && Math.abs(existing.y - sy) < 38) {
-                sy = existing.y + (sy >= existing.y ? 40 : -40);
-              }
-            }
-            const visible = tmpWorld.z < 1 && sx > 32 && sx < w - 32 && sy > 52 && sy < h - 32;
-            nextPins.push({
+            const sy = (-tmpWorld.y * 0.5 + 0.5) * h;
+            if (sx < 40 || sx > w - 40 || sy < 40 || sy > h - 40) continue;
+
+            rawItems.push({
               id: p.id,
               label: p.label,
               sublabel: p.pinSublabel,
-              x: sx,
-              y: sy,
-              visible,
+              anchorX: sx,
+              anchorY: sy,
+              labelY: Math.max(76, Math.min(h - 76, sy)),
+              side: sx < w * 0.5 ? 'left' : 'right',
             });
           }
-          setPins(nextPins);
+
+          // Spread vertically per margin column so zero labels collide
+          for (const side of ['left', 'right'] as const) {
+            const col = rawItems.filter((c) => c.side === side).sort((a, b) => a.labelY - b.labelY);
+            for (let i = 1; i < col.length; i++) {
+              if (col[i].labelY - col[i - 1].labelY < 56) {
+                col[i].labelY = Math.min(h - 68, col[i - 1].labelY + 56);
+              }
+            }
+          }
+          setMarginCallouts(rawItems);
         }
       }
     };
@@ -512,16 +733,18 @@ function Studio3DViewport({
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
       renderer.domElement.removeEventListener('pointerleave', onPointerLeave);
       controls.dispose();
+      pipeline.dispose();
       envTex.dispose();
       builtRef.current?.dispose();
       builtRef.current = null;
       sceneRef.current = null;
       rendererRef.current = null;
+      pipelineRef.current = null;
       renderer.dispose();
     };
-  }, []);
+  }, [clearCaliperVisuals]);
 
-  // Seamless zero-flash model swap + automatic bounding-sphere framing!
+  // Load / swap sculpted 3D studio scene seamlessly
   useEffect(() => {
     let cancelled = false;
     const isInitialLoad = !builtRef.current;
@@ -533,7 +756,6 @@ function Studio3DViewport({
           built.dispose();
           return;
         }
-        const prevStudioChanged = isInitialLoad;
         if (builtRef.current) {
           sceneRef.current.remove(builtRef.current.root);
           builtRef.current.dispose();
@@ -541,14 +763,10 @@ function Studio3DViewport({
         builtRef.current = built;
         sceneRef.current.add(built.root);
 
-        // Auto-frame camera generously around exact bounding sphere
-        const framed = computeFramedCamera(stateRef.current.cameraView, built.center, built.boundingRadius);
+        const { center, radius } = computeFocusedBounds(built, stateRef.current.anatomicalFocus);
+        const framed = computeFramedCamera(stateRef.current.cameraView, center, radius);
         camTargetRef.current = { pos: framed.pos, target: framed.target, active: true };
-        if (prevStudioChanged) {
-          springRef.current.disp = 0;
-        } else {
-          springRef.current.disp = stateRef.current.displaced ? 0.12 : 0;
-        }
+        springRef.current.disp = stateRef.current.displaced ? (isInitialLoad ? 0.92 : 0.15) : 0;
         springRef.current.dispVel = 0;
 
         applyStudioMaterialState(built.parts, {
@@ -557,13 +775,24 @@ function Studio3DViewport({
           showNeighbors: stateRef.current.showNeighbors,
           peeledIds: stateRef.current.peeledIds,
           hoveredId: null,
+          anatomicalFocus: stateRef.current.anatomicalFocus,
+          brainViewMode: stateRef.current.brainViewMode,
         });
+        if (rendererRef.current) {
+          rendererRef.current.localClippingEnabled = stateRef.current.sliceEnabled;
+        }
         if (stateRef.current.sliceEnabled) {
           clipPlaneRef.current.normal.copy(getSliceNormal(stateRef.current.sliceAxis));
           clipPlaneRef.current.constant = stateRef.current.slicePos * built.boundingRadius * 1.15;
           for (const p of built.parts) {
+            const shouldClip = p.brainLayer !== 'deep-core' && p.brainLayer !== 'lesion';
             for (const m of [...p.corticalMeshes, ...p.cancellousMeshes]) {
-              (m.material as THREE.Material).clippingPlanes = [clipPlaneRef.current];
+              const mt = m.material as THREE.Material;
+              mt.clippingPlanes = shouldClip ? [clipPlaneRef.current] : [];
+              mt.clipShadows = shouldClip;
+              if (mt.userData?.kind === 'cortical' && shouldClip) {
+                mt.side = THREE.DoubleSide;
+              }
             }
           }
         }
@@ -578,14 +807,15 @@ function Studio3DViewport({
     };
   }, [studioId, typeId]);
 
+  const leftEdgeX = Math.min(248, viewportSize.w * 0.24);
+  const rightEdgeX = Math.max(viewportSize.w - 248, viewportSize.w * 0.76);
+
   return (
-    <div className="s3d-viewport-cell">
-      <div ref={hostRef} className="s3d-webgl-host" />
-      {loading && (
-        <div className="s3d-loading-pill">
-          <span>Preparing 3D anatomy…</span>
-        </div>
-      )}
+    <div className="v2-s3d-viewport-cell">
+      <div ref={hostRef} className="v2-s3d-canvas-host" />
+
+      {loading && <div className="v2-s3d-loading">Preparing sculpted anatomy…</div>}
+
       {compactBadge && (
         <div className="s3d-compare-badge">
           <span>{compactBadge}</span>
@@ -596,25 +826,73 @@ function Studio3DViewport({
           )}
         </div>
       )}
-      {showPins &&
-        pins.map(
-          (pin) =>
-            pin.visible && (
-              <div
-                key={pin.id}
-                className="s3d-pin"
-                style={{ left: `${pin.x}px`, top: `${pin.y}px` }}
-              >
-                <span className="s3d-pin-dot" />
-                <span className="s3d-pin-text">
-                  {pin.label}
-                  {pin.sublabel ? <em> · {pin.sublabel}</em> : null}
-                </span>
-              </div>
-            )
-        )}
+
+      {/* Optional Margin Leader Callouts (ONLY when user enables Labels 'N') */}
+      {showLabels && marginCallouts.length > 0 && (
+        <>
+          <svg
+            className="v2-s3d-leaders-svg"
+            viewBox={`0 0 ${viewportSize.w} ${viewportSize.h}`}
+            aria-hidden="true"
+          >
+            {marginCallouts.map((c) => {
+              const elbowX = c.side === 'left' ? leftEdgeX : rightEdgeX;
+              return (
+                <g key={c.id}>
+                  <polyline
+                    points={`${c.anchorX},${c.anchorY} ${elbowX},${c.labelY}`}
+                    fill="none"
+                    stroke="rgba(214, 182, 118, 0.42)"
+                    strokeWidth="1"
+                  />
+                  <circle cx={c.anchorX} cy={c.anchorY} r="3" fill="#e7cca0" />
+                </g>
+              );
+            })}
+          </svg>
+          {marginCallouts.map((c) => (
+            <div
+              key={c.id}
+              className={`v2-s3d-margin-label ${c.side === 'left' ? 'is-left' : 'is-right'}`}
+              style={{ top: `${c.labelY}px` }}
+            >
+              <span className="v2-s3d-margin-name">{c.label}</span>
+              {c.sublabel && <span className="v2-s3d-margin-sub">{c.sublabel}</span>}
+            </div>
+          ))}
+        </>
+      )}
     </div>
   );
+}
+
+function getDefaultShoulderFocus(typeId: string): { focus: AnatomicalFocus; camId: string } {
+  if (typeId === 'Hill-Sachs') return { focus: 'humerus', camId: 'posterolat' };
+  if (typeId === 'Normal' || typeId === 'Perthes' || typeId === 'HAGL' || typeId === 'BHAGL') {
+    return { focus: 'together', camId: 'ap' };
+  }
+  if (typeId === 'Reverse' || typeId === 'Kim' || typeId === 'POLPSA') {
+    return { focus: 'glenoid', camId: 'postglenoid' };
+  }
+  return { focus: 'glenoid', camId: 'enface' };
+}
+
+function getDefaultBrainInterior(typeId: string): {
+  mode: BrainInteriorMode;
+  camId: string;
+  sliceAxis: SliceAxis;
+  slicePos: number;
+} {
+  // Midline brainstem & basal cistern pathologies -> Right Hemisphere opens cleanly aside!
+  if (typeId === 'PSP' || typeId === 'MSA' || typeId === 'CNS-TB' || typeId === 'Normal') {
+    return { mode: 'open', camId: 'lat', sliceAxis: 'sagittal', slicePos: 0.02 };
+  }
+  // Hippocampal MTA, NPH Callosal Angle (DESH), FTD anterior temporal, ADLD descending CST -> Coronal Cut!
+  if (typeId === 'Alzheimer' || typeId === 'NPH' || typeId === 'FTD' || typeId === 'ADLD') {
+    return { mode: 'coronal', camId: 'ap', sliceAxis: 'coronal', slicePos: 0.14 };
+  }
+  // Basal ganglia rings, corpus callosum butterfly, U-fibers, splenium, tigroid, periventricular WM -> Axial Cut!
+  return { mode: 'axial', camId: 'above', sliceAxis: 'axial', slicePos: 0.06 };
 }
 
 export function Studio3DWorkspace({
@@ -629,8 +907,26 @@ export function Studio3DWorkspace({
     studioDef.types.findIndex((t) => t.id === activeTypeId)
   );
   const activeType = studioDef.types[activeTypeIdx] ?? studioDef.types[0];
+  const isNeuroStudio = studioDef.id.startsWith('neuro-');
 
-  const [cameraIdx, setCameraIdx] = useState(0);
+  const [anatomicalFocus, setAnatomicalFocus] = useState<AnatomicalFocus>(() =>
+    studioDef.id === 'shoulder-instability' ? getDefaultShoulderFocus(activeType.id).focus : 'together'
+  );
+  const [brainViewMode, setBrainViewMode] = useState<BrainInteriorMode>(() =>
+    isNeuroStudio ? getDefaultBrainInterior(activeType.id).mode : 'open'
+  );
+  const [cameraIdx, setCameraIdx] = useState(() => {
+    if (studioDef.id === 'shoulder-instability') {
+      const targetId = getDefaultShoulderFocus(activeType.id).camId;
+      const idx = studioDef.cameras.findIndex((c) => c.id === targetId);
+      if (idx >= 0) return idx;
+    } else if (isNeuroStudio) {
+      const targetId = getDefaultBrainInterior(activeType.id).camId;
+      const idx = studioDef.cameras.findIndex((c) => c.id === targetId);
+      if (idx >= 0) return idx;
+    }
+    return 0;
+  });
   const [cameraTrigger, setCameraTrigger] = useState(1);
   const [cameraMenuOpen, setCameraMenuOpen] = useState(false);
   const [studioMenuOpen, setStudioMenuOpen] = useState(false);
@@ -638,24 +934,123 @@ export function Studio3DWorkspace({
 
   const [displaced, setDisplaced] = useState(true);
   const [exploded, setExploded] = useState(false);
+  // Plays surgical cut-out explainer video loop automatically by default for all pathologies!
   const [animateMotion, setAnimateMotion] = useState(true);
-  const [sliceEnabled, setSliceEnabled] = useState(false);
-  const [slicePos, setSlicePos] = useState(0.05);
-  const [sliceAxis, setSliceAxis] = useState<SliceAxis>('coronal');
+  const [timelinePos, setTimelinePos] = useState(0.62);
+  const [manualTimeline, setManualTimeline] = useState<number | null>(null);
+  const [sliceEnabled, setSliceEnabled] = useState(() => {
+    if (!isNeuroStudio) return false;
+    const def = getDefaultBrainInterior(activeType.id);
+    return def.mode === 'axial' || def.mode === 'coronal';
+  });
+  const [slicePos, setSlicePos] = useState(() =>
+    isNeuroStudio ? getDefaultBrainInterior(activeType.id).slicePos : 0.05
+  );
+  const [sliceAxis, setSliceAxis] = useState<SliceAxis>(() =>
+    isNeuroStudio ? getDefaultBrainInterior(activeType.id).sliceAxis : 'coronal'
+  );
   const [peeledIds, setPeeledIds] = useState<Set<string>>(() => new Set());
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
   const [xray, setXray] = useState(false);
-  const [colorFragments, setColorFragments] = useState(true);
+  // Natural museum-ivory bone with direct pathology shading by default (no flat mint/orange tinting)
+  const [colorFragments, setColorFragments] = useState(false);
   const [showNeighbors, setShowNeighbors] = useState(true);
-  const [showPins, setShowPins] = useState(true);
+  // Zero floating pins covering 3D anatomy by default!
+  const [showLabels, setShowLabels] = useState(false);
+  const [caliperMode, setCaliperMode] = useState(false);
+  const [caliperMm, setCaliperMm] = useState<number | null>(null);
+  const [caliperPoints, setCaliperPoints] = useState(0);
+  const [caliperClearTrigger, setCaliperClearTrigger] = useState(0);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showRealCase, setShowRealCase] = useState(false);
 
-  // Reset peeled structures whenever switching studio or type
+  const [showSidePanel, setShowSidePanel] = useState(true);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerTab, setDrawerTab] = useState<'type' | 'measurements' | 'classification' | 'dictation'>('type');
+  const [copiedDictation, setCopiedDictation] = useState(false);
+
+  const radDepth = getRadiologistDepth(studioDef.id, activeType.id);
+  const activeDictationText = radDepth?.synopticDictation ?? studioDef.dictationTemplate;
+
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+
+  // Smart default anatomical focus + interior brain cut plane per lesion
   useEffect(() => {
     setPeeledIds(new Set());
     setHoveredLabel(null);
+    if (studioDef.id === 'shoulder-instability') {
+      const { focus, camId } = getDefaultShoulderFocus(activeType.id);
+      setAnatomicalFocus(focus);
+      setSliceEnabled(false);
+      const idx = studioDef.cameras.findIndex((c) => c.id === camId);
+      if (idx >= 0) {
+        setCameraIdx(idx);
+        setCameraTrigger((t) => t + 1);
+      }
+    } else if (studioDef.id.startsWith('neuro-')) {
+      setAnatomicalFocus('together');
+      const def = getDefaultBrainInterior(activeType.id);
+      setBrainViewMode(def.mode);
+      setSliceAxis(def.sliceAxis);
+      setSlicePos(def.slicePos);
+      setSliceEnabled(def.mode === 'axial' || def.mode === 'coronal');
+      const idx = studioDef.cameras.findIndex((c) => c.id === def.camId);
+      if (idx >= 0) {
+        setCameraIdx(idx);
+        setCameraTrigger((t) => t + 1);
+      }
+    } else {
+      setAnatomicalFocus('together');
+      setSliceEnabled(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [studioDef.id, activeType.id]);
+
+  const handleSelectBrainInterior = useCallback(
+    (nextMode: BrainInteriorMode) => {
+      setBrainViewMode(nextMode);
+      if (nextMode === 'axial') {
+        setSliceAxis('axial');
+        setSlicePos(0.06);
+        setSliceEnabled(true);
+        const idx = studioDef.cameras.findIndex((c) => c.id === 'above');
+        if (idx >= 0) setCameraIdx(idx);
+      } else if (nextMode === 'coronal') {
+        setSliceAxis('coronal');
+        setSlicePos(0.14);
+        setSliceEnabled(true);
+        const idx = studioDef.cameras.findIndex((c) => c.id === 'ap');
+        if (idx >= 0) setCameraIdx(idx);
+      } else if (nextMode === 'open') {
+        setSliceEnabled(false);
+        const idx = studioDef.cameras.findIndex((c) => c.id === 'lat');
+        if (idx >= 0) setCameraIdx(idx);
+      } else {
+        setSliceEnabled(false);
+        const idx = studioDef.cameras.findIndex((c) => c.id === 'ap');
+        if (idx >= 0) setCameraIdx(idx);
+      }
+      setCameraTrigger((t) => t + 1);
+    },
+    [studioDef.cameras]
+  );
+
+  const handleSelectShoulderFocus = useCallback(
+    (nextFocus: AnatomicalFocus) => {
+      setAnatomicalFocus(nextFocus);
+      if (studioDef.id === 'shoulder-instability') {
+        const camId =
+          nextFocus === 'glenoid' ? 'enface' : nextFocus === 'humerus' ? 'posterolat' : 'ap';
+        const idx = studioDef.cameras.findIndex((c) => c.id === camId);
+        if (idx >= 0) setCameraIdx(idx);
+        setCameraTrigger((t) => t + 1);
+      }
+    },
+    [studioDef.id, studioDef.cameras]
+  );
+
+  const activeCamera = studioDef.cameras[cameraIdx] ?? studioDef.cameras[0];
 
   const handlePeelPart = useCallback((partId: string) => {
     setPeeledIds((prev) => {
@@ -665,18 +1060,20 @@ export function Studio3DWorkspace({
     });
   }, []);
 
+  const handleTogglePlay = useCallback(() => {
+    setManualTimeline(null);
+    setAnimateMotion((v) => !v);
+  }, []);
+
+  const handleScrubTimeline = useCallback((val: number) => {
+    setAnimateMotion(false);
+    setManualTimeline(val);
+    setTimelinePos(val);
+  }, []);
+
   const restorePeeled = useCallback(() => {
     setPeeledIds(new Set());
   }, []);
-
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'type' | 'classification' | 'dictation'>('type');
-  const [copiedDictation, setCopiedDictation] = useState(false);
-
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-
-  const activeCamera = studioDef.cameras[cameraIdx] ?? studioDef.cameras[0];
 
   const handleSwitchStudio = useCallback(
     (nextId: StudioKind) => {
@@ -684,8 +1081,11 @@ export function Studio3DWorkspace({
       setCompareIds([]);
       setExploded(false);
       setDisplaced(true);
+      setManualTimeline(null);
+      setAnimateMotion(true);
       setXray(false);
       setSliceEnabled(false);
+      setCaliperMode(false);
       setStudioMenuOpen(false);
       onSwitchStudio(nextId);
     },
@@ -695,7 +1095,7 @@ export function Studio3DWorkspace({
   const toggleCompare = useCallback(() => {
     setCompareIds((prev) => {
       if (prev.length > 0) return [];
-      const others = studioDef.types.filter((t) => t.id !== activeType.id).slice(0, 2);
+      const others = studioDef.types.filter((t) => t.id !== activeType.id).slice(0, 1);
       return [activeType.id, ...others.map((o) => o.id)];
     });
   }, [studioDef.types, activeType.id]);
@@ -729,8 +1129,9 @@ export function Studio3DWorkspace({
       const k = e.key.toLowerCase();
       if (e.key === ' ') {
         e.preventDefault();
-        setAnimateMotion((v) => !v);
+        handleTogglePlay();
       } else if (k === 'd') {
+        setManualTimeline(null);
         setAnimateMotion(false);
         setDisplaced((v) => !v);
       } else if (k === 'e') setExploded((v) => !v);
@@ -738,7 +1139,9 @@ export function Studio3DWorkspace({
       else if (k === 'r') restorePeeled();
       else if (k === 'x') setXray((v) => !v);
       else if (k === 'c') setColorFragments((v) => !v);
-      else if (k === 'n') setShowPins((v) => !v);
+      else if (k === 'n') setShowLabels((v) => !v);
+      else if (k === 'm') setCaliperMode((v) => !v);
+      else if (k === 'p') setShowSidePanel((v) => !v);
       else if (k === 'v') toggleCompare();
       else if (e.key === 'ArrowRight') goNext();
       else if (e.key === 'ArrowLeft') goPrev();
@@ -746,30 +1149,303 @@ export function Studio3DWorkspace({
         setDrawerOpen(false);
         setShowRealCase(false);
         setMoreMenuOpen(false);
+        setCameraMenuOpen(false);
+        setStudioMenuOpen(false);
+        setCaliperMode(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleCompare, goNext, goPrev, restorePeeled]);
+  }, [toggleCompare, goNext, goPrev, restorePeeled, handleTogglePlay]);
 
   const copyDictation = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(studioDef.dictationTemplate).catch(() => {});
+      navigator.clipboard.writeText(activeDictationText).catch(() => {});
     }
     setCopiedDictation(true);
     window.setTimeout(() => setCopiedDictation(false), 1800);
   };
 
   return (
-    <div className="s3d-shell">
+    <div className="v2-s3d-shell">
       <audio
         ref={audioRef}
         onEnded={() => setIsPlayingAudio(false)}
         onError={() => setIsPlayingAudio(false)}
       />
 
-      {/* 85% Full-Bleed Midnight-Obsidian 3D Stage */}
-      <div className={`s3d-stage ${compareIds.length > 0 ? 'is-compare' : ''}`}>
+      {/* Unified 48px Architectural Top Bar (Left: Back/Studio/Camera · Center: Title · Right: 5 Icons) */}
+      <header className="v2-topbar is-fluid">
+        <div className="v2-topbar-inner">
+          <div className="v2-topbar-left">
+            <button
+              type="button"
+              className="v2-icon-btn"
+              onClick={onExitToLibrary}
+              title="Back to Library"
+              aria-label="Back to Library"
+            >
+              <ArrowLeft size={16} />
+            </button>
+
+            <div className="v2-menu-wrap">
+              <button
+                type="button"
+                className="v2-nav-link"
+                onClick={() => {
+                  setStudioMenuOpen((v) => !v);
+                  setCameraMenuOpen(false);
+                  setMoreMenuOpen(false);
+                }}
+              >
+                <span>Studios</span>
+                <ChevronDown size={13} />
+              </button>
+              {studioMenuOpen && (
+                <div className="v2-menu-panel is-left">
+                  {STUDIO_3D_CATALOG.map((s) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      className={`v2-menu-item ${s.id === studioDef.id ? 'is-active' : ''}`}
+                      onClick={() => handleSwitchStudio(s.id)}
+                    >
+                      <span>
+                        {s.titlePrefix}
+                        {s.titleItalic}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="v2-menu-wrap">
+              <button
+                type="button"
+                className="v2-nav-link"
+                onClick={() => {
+                  setCameraMenuOpen((v) => !v);
+                  setStudioMenuOpen(false);
+                  setMoreMenuOpen(false);
+                }}
+                aria-label="Select camera angle"
+              >
+                <Camera size={13} />
+                <span>{activeCamera.label}</span>
+              </button>
+              {cameraMenuOpen && (
+                <div className="v2-menu-panel is-left">
+                  {studioDef.cameras.map((cam, idx) => (
+                    <button
+                      key={cam.id}
+                      type="button"
+                      className={`v2-menu-item ${idx === cameraIdx ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setCameraIdx(idx);
+                        setCameraTrigger((t) => t + 1);
+                        setCameraMenuOpen(false);
+                      }}
+                    >
+                      <span>{cam.label}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="v2-topbar-center">
+            <span className="v2-topbar-title">
+              {studioDef.titlePrefix}
+              <em>{studioDef.titleItalic}</em>
+            </span>
+          </div>
+
+          {/* Exactly 5 Quiet Circular Icon Controls */}
+          <div className="v2-topbar-right" style={{ gap: '6px' }}>
+            <button
+              type="button"
+              className={`v2-icon-btn ${animateMotion ? 'is-active' : ''}`}
+              onClick={handleTogglePlay}
+              title="Play / Pause cut-out animation (Space)"
+              aria-label="Play or pause motion"
+            >
+              {animateMotion ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
+            </button>
+
+            <button
+              type="button"
+              className={`v2-icon-btn ${exploded ? 'is-active' : ''}`}
+              onClick={() => setExploded((v) => !v)}
+              title="Explode fragments (E)"
+              aria-label="Explode view"
+            >
+              <Expand size={15} />
+            </button>
+
+            <button
+              type="button"
+              className={`v2-icon-btn ${sliceEnabled ? 'is-active' : ''}`}
+              onClick={() => setSliceEnabled((v) => !v)}
+              title="Cutaway cross-section slice (S)"
+              aria-label="Toggle cutaway slice"
+            >
+              <Scissors size={15} />
+            </button>
+
+            <button
+              type="button"
+              className={`v2-icon-btn ${xray ? 'is-active' : ''}`}
+              onClick={() => setXray((v) => !v)}
+              title={`${studioDef.xrayLabel} (X)`}
+              aria-label="Toggle X-Ray shader"
+            >
+              <Scan size={15} />
+            </button>
+
+            <button
+              type="button"
+              className={`v2-icon-btn ${showSidePanel ? 'is-active' : ''}`}
+              onClick={() => setShowSidePanel((v) => !v)}
+              title={showSidePanel ? 'Hide teaching panel (P)' : 'Show teaching panel (P)'}
+              aria-label="Toggle teaching panel"
+            >
+              <PanelRight size={15} />
+            </button>
+
+            <div className="v2-menu-wrap">
+              <button
+                type="button"
+                className={`v2-icon-btn ${moreMenuOpen || caliperMode || showLabels || compareIds.length > 0 ? 'is-active' : ''}`}
+                onClick={() => {
+                  setMoreMenuOpen((v) => !v);
+                  setCameraMenuOpen(false);
+                  setStudioMenuOpen(false);
+                }}
+                title="Tools & View Options"
+                aria-label="More options"
+              >
+                <MoreHorizontal size={16} />
+              </button>
+
+              {moreMenuOpen && (
+                <div className="v2-menu-panel">
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${displaced ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setAnimateMotion(false);
+                      setDisplaced((v) => !v);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <SlidersHorizontal size={13} />
+                      {displaced ? studioDef.displacedLabel : studioDef.reducedLabel}
+                    </span>
+                    <span className="v2-kbd-hint">D</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${showLabels ? 'is-active' : ''}`}
+                    onClick={() => setShowLabels((v) => !v)}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Tag size={13} /> Margin Labels
+                    </span>
+                    <span className="v2-kbd-hint">N</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${caliperMode ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setCaliperMode((v) => !v);
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Ruler size={13} /> Caliper (mm)
+                    </span>
+                    <span className="v2-kbd-hint">M</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${compareIds.length > 0 ? 'is-active' : ''}`}
+                    onClick={() => {
+                      toggleCompare();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Columns2 size={13} /> Compare 50 / 50
+                    </span>
+                    <span className="v2-kbd-hint">V</span>
+                  </button>
+
+                  <div className="v2-menu-sep" />
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${colorFragments ? 'is-active' : ''}`}
+                    onClick={() => setColorFragments((v) => !v)}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Palette size={13} /> Tint Fragments
+                    </span>
+                    <span className="v2-kbd-hint">C</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${showNeighbors ? 'is-active' : ''}`}
+                    onClick={() => setShowNeighbors((v) => !v)}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Layers size={13} /> Ghosted Neighbors
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${showRealCase ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setShowRealCase((v) => !v);
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <ImageIcon size={13} /> Clinical Reference Plate
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${isPlayingAudio ? 'is-active' : ''}`}
+                    onClick={() => {
+                      toggleAudio();
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Headphones size={13} /> {isPlayingAudio ? 'Pause Voiceover' : 'Play Voiceover'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* Split Reading-Room Workspace: Left 3D Specimen Canvas | Right Editorial Teaching Panel */}
+      <Drawer.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <div className="v2-s3d-body">
+          <div className="v2-s3d-main">
+            {/* Clean Zero-Clutter 3D Stage */}
+            <div className={`v2-s3d-stage ${compareIds.length > 0 ? 'is-compare' : ''}`}>
         {compareIds.length > 0 ? (
           compareIds.map((cid) => {
             const spec = studioDef.types.find((t) => t.id === cid) ?? activeType;
@@ -785,14 +1461,23 @@ export function Studio3DWorkspace({
                 xray={xray}
                 colorFragments={colorFragments}
                 showNeighbors={showNeighbors}
-                showPins={showPins}
+                showLabels={showLabels}
                 animateMotion={animateMotion}
+                manualTimeline={manualTimeline}
                 sliceEnabled={sliceEnabled}
                 slicePos={slicePos}
                 sliceAxis={sliceAxis}
+                anatomicalFocus={anatomicalFocus}
+                brainViewMode={brainViewMode}
+                caliperMode={caliperMode}
+                caliperClearTrigger={caliperClearTrigger}
                 peeledIds={peeledIds}
                 onPeelPart={handlePeelPart}
                 onHoverPart={setHoveredLabel}
+                onCaliperUpdate={(mm, count) => {
+                  setCaliperMm(mm);
+                  setCaliperPoints(count);
+                }}
                 compactBadge={`${spec.pillLabel} · ${spec.title}`}
                 onRemoveCompare={() =>
                   setCompareIds((prev) => (prev.length <= 2 ? [] : prev.filter((x) => x !== cid)))
@@ -811,263 +1496,159 @@ export function Studio3DWorkspace({
             xray={xray}
             colorFragments={colorFragments}
             showNeighbors={showNeighbors}
-            showPins={showPins}
+            showLabels={showLabels}
             animateMotion={animateMotion}
+            manualTimeline={manualTimeline}
+            onTimelineProgress={setTimelinePos}
             sliceEnabled={sliceEnabled}
             slicePos={slicePos}
             sliceAxis={sliceAxis}
+            anatomicalFocus={anatomicalFocus}
+            brainViewMode={brainViewMode}
+            caliperMode={caliperMode}
+            caliperClearTrigger={caliperClearTrigger}
             peeledIds={peeledIds}
             onPeelPart={handlePeelPart}
             onHoverPart={setHoveredLabel}
+            onCaliperUpdate={(mm, count) => {
+              setCaliperMm(mm);
+              setCaliperPoints(count);
+            }}
           />
         )}
 
-        {/* Minimalist Top-Left Cluster */}
-        <div className="s3d-float-tl">
-          <button
-            type="button"
-            className="s3d-circle-btn"
-            onClick={onExitToLibrary}
-            title="Back to Library"
-            aria-label="Back to Library"
-          >
-            <ArrowLeft size={16} />
-          </button>
-
-          <div className="s3d-dropdown-wrap">
-            <button
-              type="button"
-              className="s3d-pill-btn"
-              onClick={() => {
-                setCameraMenuOpen((v) => !v);
-                setStudioMenuOpen(false);
-                setMoreMenuOpen(false);
-              }}
-            >
-              <Camera size={13} />
-              <span>{activeCamera.label}</span>
-              <ChevronDown size={13} />
-            </button>
-            {cameraMenuOpen && (
-              <div className="s3d-dropdown-menu">
-                {studioDef.cameras.map((cam, idx) => (
-                  <button
-                    key={cam.id}
-                    type="button"
-                    className={idx === cameraIdx ? 'is-active' : ''}
-                    onClick={() => {
-                      setCameraIdx(idx);
-                      setCameraTrigger((t) => t + 1);
-                      setCameraMenuOpen(false);
-                    }}
-                  >
-                    {cam.label}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="s3d-dropdown-wrap">
-            <button
-              type="button"
-              className="s3d-pill-btn is-gold"
-              onClick={() => {
-                setStudioMenuOpen((v) => !v);
-                setCameraMenuOpen(false);
-                setMoreMenuOpen(false);
-              }}
-            >
+        {/* Interactive Caliper HUD (only visible when Caliper mode is active) */}
+        {caliperMode && (
+          <div className="v2-s3d-caliper-hud">
+            <Ruler size={13} />
+            {caliperMm !== null ? (
               <span>
-                {studioDef.titlePrefix}
-                {studioDef.titleItalic}
+                Distance <strong>{caliperMm.toFixed(1)} mm</strong>
               </span>
-              <ChevronDown size={13} />
-            </button>
-            {studioMenuOpen && (
-              <div className="s3d-dropdown-menu is-wide">
-                {STUDIO_3D_CATALOG.map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={s.id === studioDef.id ? 'is-active' : ''}
-                    onClick={() => handleSwitchStudio(s.id)}
-                  >
-                    <strong>
-                      {s.titlePrefix}
-                      {s.titleItalic}
-                    </strong>
-                    <span>{s.regionBadge}</span>
-                  </button>
-                ))}
-              </div>
+            ) : (
+              <span>
+                {caliperPoints === 1
+                  ? 'Click second landmark on specimen'
+                  : 'Click two points to measure (mm)'}
+              </span>
             )}
-          </div>
-        </div>
-
-        {/* Minimalist Top-Right Circular Icon Cluster (Zero Clutter) */}
-        <div className="s3d-float-tr">
-          <button
-            type="button"
-            className={`s3d-circle-btn ${animateMotion ? 'is-active' : ''}`}
-            onClick={() => setAnimateMotion((v) => !v)}
-            title="Play / Pause live injury & atrophy motion (Space)"
-            aria-label="Play or pause motion"
-          >
-            {animateMotion ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${exploded ? 'is-active' : ''}`}
-            onClick={() => setExploded((v) => !v)}
-            title="Explode apart to see inner anatomy (E)"
-            aria-label="Explode view"
-          >
-            <Expand size={15} />
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${displaced && !animateMotion ? 'is-active' : ''}`}
-            onClick={() => {
-              setAnimateMotion(false);
-              setDisplaced((v) => !v);
-            }}
-            title={`Toggle ${studioDef.displacedLabel} / ${studioDef.reducedLabel} (D)`}
-            aria-label="Toggle displaced or reduced"
-          >
-            <SlidersHorizontal size={15} />
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${sliceEnabled ? 'is-active' : ''}`}
-            onClick={() => setSliceEnabled((v) => !v)}
-            title="Cutaway Cross-Section Slice (S)"
-            aria-label="Toggle cutaway slice"
-          >
-            <Scissors size={15} />
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${xray ? 'is-active' : ''}`}
-            onClick={() => setXray((v) => !v)}
-            title={`${studioDef.xrayLabel} (X)`}
-            aria-label="Toggle X-Ray shader"
-          >
-            <Scan size={15} />
-          </button>
-
-          <button
-            type="button"
-            className={`s3d-circle-btn ${compareIds.length > 0 ? 'is-active' : ''}`}
-            onClick={toggleCompare}
-            title="Compare side-by-side (V)"
-            aria-label="Compare side by side"
-          >
-            <Columns2 size={15} />
-          </button>
-
-          <div className="s3d-dropdown-wrap">
+            {caliperPoints > 0 && (
+              <button
+                type="button"
+                className="v2-s3d-caliper-clear"
+                onClick={() => setCaliperClearTrigger((n) => n + 1)}
+                aria-label="Clear caliper measurement"
+                title="Clear measurement"
+              >
+                <RotateCcw size={12} />
+              </button>
+            )}
             <button
               type="button"
-              className={`s3d-circle-btn ${moreMenuOpen ? 'is-active' : ''}`}
-              onClick={() => {
-                setMoreMenuOpen((v) => !v);
-                setCameraMenuOpen(false);
-                setStudioMenuOpen(false);
-              }}
-              title="More options"
-              aria-label="More options"
+              className="v2-s3d-caliper-clear"
+              onClick={() => setCaliperMode(false)}
+              aria-label="Exit caliper mode"
+              title="Exit caliper (Esc)"
             >
-              <MoreHorizontal size={16} />
+              <X size={13} />
             </button>
-            {moreMenuOpen && (
-              <div className="s3d-dropdown-menu is-right">
-                <button
-                  type="button"
-                  className={colorFragments ? 'is-active' : ''}
-                  onClick={() => setColorFragments((v) => !v)}
-                >
-                  <span className="s3d-menu-row">
-                    <Palette size={13} /> Color structures (C)
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={showNeighbors ? 'is-active' : ''}
-                  onClick={() => setShowNeighbors((v) => !v)}
-                >
-                  <span className="s3d-menu-row">
-                    <Layers size={13} /> Neighbouring bones
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={showPins ? 'is-active' : ''}
-                  onClick={() => setShowPins((v) => !v)}
-                >
-                  <span className="s3d-menu-row">
-                    <Tag size={13} /> Name the fragments (N)
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={showRealCase ? 'is-active' : ''}
-                  onClick={() => {
-                    setShowRealCase((v) => !v);
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <span className="s3d-menu-row">
-                    <ImageIcon size={13} /> Real Clinical CT/MRI Case
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  className={isPlayingAudio ? 'is-active' : ''}
-                  onClick={() => {
-                    toggleAudio();
-                    setMoreMenuOpen(false);
-                  }}
-                >
-                  <span className="s3d-menu-row">
-                    <Headphones size={13} /> {isPlayingAudio ? 'Pause Voiceover' : 'Play Studio Voiceover'}
-                  </span>
-                </button>
-              </div>
-            )}
           </div>
-        </div>
+        )}
 
-        {/* Bottom-Left Interactive Peel & Hover HUD */}
-        <div className="s3d-float-bl">
+        {/* Quiet Bottom-Left Focus Switcher (Shoulder Separate vs Together) + Hover/Peel HUD */}
+        <div className="v2-s3d-hud-bl">
+          {studioDef.id === 'shoulder-instability' && (
+            <div className="v2-s3d-focus-bar" role="group" aria-label="Anatomical focus">
+              {(
+                [
+                  { id: 'together', label: 'Together' },
+                  { id: 'glenoid', label: 'Glenoid' },
+                  { id: 'humerus', label: 'Humeral Head' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={anatomicalFocus === opt.id ? 'is-active' : ''}
+                  onClick={() => handleSelectShoulderFocus(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {isNeuroStudio && (
+            <div className="v2-s3d-focus-bar" role="group" aria-label="Brain interior view">
+              {(
+                [
+                  { id: 'axial', label: 'Axial Cut' },
+                  { id: 'coronal', label: 'Coronal Cut' },
+                  { id: 'open', label: 'Open Brain' },
+                  { id: 'glass', label: 'Glass' },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  className={brainViewMode === opt.id ? 'is-active' : ''}
+                  onClick={() => handleSelectBrainInterior(opt.id)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          )}
           {peeledIds.size > 0 && (
             <button
               type="button"
-              className="s3d-pill-btn is-gold"
+              className="v2-s3d-notes-trigger"
               onClick={restorePeeled}
-              title="Restore all peeled structures (R)"
+              title="Restore peeled structures (R)"
             >
               <RotateCcw size={13} />
-              <span>Restore Peeled ({peeledIds.size})</span>
+              <span>Restore ({peeledIds.size})</span>
             </button>
           )}
-          {hoveredLabel && (
-            <div className="s3d-hover-badge">
-              <strong>{hoveredLabel}</strong>
-              <span>Click to peel</span>
+          {hoveredLabel && !caliperMode && (
+            <div className="v2-s3d-hover-readout">
+              {hoveredLabel}
+              <span>· Click to peel</span>
             </div>
           )}
         </div>
 
-        {/* Interactive Multi-Plane Cutaway Cross-Section Slider (appears when Slice is active) */}
+              {/* Video-Style Surgical Cut-Out Timeline Scrubber */}
+              {!sliceEnabled && (
+                <div className="v2-s3d-timeline" aria-label="Surgical cut-out video timeline">
+                  <button
+                    type="button"
+                    className="v2-s3d-timeline-play"
+                    onClick={handleTogglePlay}
+                    title={animateMotion ? 'Pause cut-out animation (Space)' : 'Play cut-out animation (Space)'}
+                    aria-label={animateMotion ? 'Pause animation' : 'Play animation'}
+                  >
+                    {animateMotion ? <Pause size={12} /> : <Play size={12} fill="currentColor" />}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={0.99}
+                    step={0.01}
+                    value={timelinePos}
+                    onChange={(e) => handleScrubTimeline(Number(e.target.value))}
+                    aria-label="Scrub cut-out animation"
+                  />
+                  <span className="v2-s3d-timeline-phase">
+                    {evaluateCutoutVideoTimeline(timelinePos).phaseLabel}
+                  </span>
+                </div>
+              )}
+
+              {/* Multi-Plane Cutaway Cross-Section Bar */}
         {sliceEnabled && (
-          <div className="s3d-slice-bar">
-            <Scissors size={13} />
-            <div className="s3d-slice-axes" role="group" aria-label="Cutaway plane">
+          <div className="v2-s3d-slice-bar">
+            <Scissors size={13} style={{ color: 'var(--v2-gold)' }} />
+            <div className="v2-s3d-slice-axes" role="group" aria-label="Cutaway plane">
               {(['coronal', 'sagittal', 'axial'] as const).map((ax) => (
                 <button
                   key={ax}
@@ -1091,7 +1672,7 @@ export function Studio3DWorkspace({
           </div>
         )}
 
-        {/* Optional PiP Real Clinical Case Overlay */}
+        {/* Optional PiP Clinical Reference Plate */}
         {showRealCase && (
           <div className="s3d-real-case-pip">
             <div className="s3d-pip-head">
@@ -1105,162 +1686,401 @@ export function Studio3DWorkspace({
         )}
       </div>
 
-      {/* Sleek Collapsible Bottom Sheet */}
-      <section className={`s3d-bottom-sheet ${drawerOpen ? 'is-open' : ''}`}>
-        <button
-          type="button"
-          className="s3d-sheet-handle"
-          onClick={() => setDrawerOpen((v) => !v)}
-          aria-label={drawerOpen ? 'Collapse details' : 'Expand details'}
-        >
-          <span className="s3d-handle-bar" />
-        </button>
+            {/* Ultra-Low-Profile Bottom Classification Bar */}
+            <footer className={`v2-s3d-dock ${showSidePanel ? '' : 'has-drawer-trigger'}`}>
+              {!showSidePanel && (
+                <div className="v2-s3d-dock-left">
+                  <h1 className="v2-s3d-dock-title">{activeType.title}</h1>
+                </div>
+              )}
 
-        <div className="s3d-sheet-top">
-          <button
-            type="button"
-            className="s3d-step-arrow"
-            onClick={goPrev}
-            disabled={activeTypeIdx === 0}
-            aria-label="Previous type"
-          >
-            <ChevronLeft size={16} />
-          </button>
-
-          <div className="s3d-type-pills" role="tablist">
-            {studioDef.types.map((t) => (
-              <div key={t.id} className="s3d-pill-group">
+              <div className="v2-s3d-type-bar" role="tablist" aria-label="Classification types">
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={t.id === activeType.id}
-                  className={`s3d-type-pill ${t.id === activeType.id ? 'is-active' : ''} ${
-                    compareIds.includes(t.id) ? 'is-compared' : ''
-                  }`}
-                  onClick={() => onSelectType(t.id)}
+                  className="v2-icon-btn v2-s3d-type-arrow"
+                  onClick={goPrev}
+                  disabled={activeTypeIdx === 0}
+                  aria-label="Previous type"
                 >
-                  {t.pillLabel}
+                  <ChevronLeft size={15} />
                 </button>
-                {t.dividerAfter && <span className="s3d-pill-divider" aria-hidden="true" />}
-              </div>
-            ))}
-          </div>
 
-          <button
-            type="button"
-            className="s3d-step-arrow"
-            onClick={goNext}
-            disabled={activeTypeIdx >= studioDef.types.length - 1}
-            aria-label="Next type"
-          >
-            <ChevronRight size={16} />
-          </button>
-        </div>
-
-        <div className="s3d-sheet-summary">
-          <div>
-            <div className="s3d-summary-title-row">
-              <span className="s3d-kicker">{activeType.kicker}</span>
-              <h1 className="s3d-title">{activeType.title}</h1>
-            </div>
-            <p className="s3d-subtitle">{activeType.shortSubtitle}</p>
-          </div>
-
-          <button
-            type="button"
-            className="s3d-expand-btn"
-            onClick={() => setDrawerOpen((v) => !v)}
-          >
-            <span>{drawerOpen ? 'Hide Notes' : 'Details & Dictation'}</span>
-            {drawerOpen ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-          </button>
-        </div>
-
-        {drawerOpen && (
-          <div className="s3d-drawer-body">
-            <div className="s3d-drawer-tabs">
-              <button
-                type="button"
-                className={drawerTab === 'type' ? 'is-active' : ''}
-                onClick={() => setDrawerTab('type')}
-              >
-                TYPE
-              </button>
-              <button
-                type="button"
-                className={drawerTab === 'classification' ? 'is-active' : ''}
-                onClick={() => setDrawerTab('classification')}
-              >
-                CLASSIFICATION
-              </button>
-              <button
-                type="button"
-                className={drawerTab === 'dictation' ? 'is-active' : ''}
-                onClick={() => setDrawerTab('dictation')}
-              >
-                DICTATION
-              </button>
-            </div>
-
-            {drawerTab === 'type' && (
-              <div className="s3d-drawer-grid">
-                <div>
-                  <span className="s3d-micro-head">DEFINITION</span>
-                  <p className="s3d-serif-def">{activeType.definition}</p>
-                  <span className="s3d-micro-head">WHAT IT MEANS</span>
-                  <p className="s3d-body-copy">{activeType.whatItMeans}</p>
+                <div className="v2-s3d-type-scroll">
+                  {studioDef.types.map((t) => (
+                    <div key={t.id} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={t.id === activeType.id}
+                        className={`v2-s3d-type-btn ${t.id === activeType.id ? 'is-active' : ''}`}
+                        onClick={(e) => {
+                          onSelectType(t.id);
+                          e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                        }}
+                      >
+                        {t.pillLabel}
+                      </button>
+                      {t.dividerAfter && <span className="v2-s3d-type-divider" aria-hidden="true" />}
+                    </div>
+                  ))}
                 </div>
+
+                <button
+                  type="button"
+                  className="v2-icon-btn v2-s3d-type-arrow"
+                  onClick={goNext}
+                  disabled={activeTypeIdx >= studioDef.types.length - 1}
+                  aria-label="Next type"
+                >
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+
+              {!showSidePanel && (
+                <div className="v2-s3d-dock-right">
+                  <Drawer.Trigger asChild>
+                    <button type="button" className="v2-s3d-notes-trigger">
+                      <span>Notes &amp; Dictation</span>
+                      <ChevronUp size={14} />
+                    </button>
+                  </Drawer.Trigger>
+                </div>
+              )}
+            </footer>
+          </div>
+
+          {/* Persistent Editorial Clinical Teaching Panel (Fellowship-Grade Radiologist Depth) */}
+          {showSidePanel && (
+            <aside className="v2-s3d-panel" aria-label="Clinical explanation and imaging features">
+              <div className="v2-s3d-panel-tabs" role="tablist">
+                <div className="v2-vaul-tabs">
+                  {(
+                    [
+                      { id: 'type', label: 'Imaging' },
+                      { id: 'measurements', label: 'Metrics & Mimics' },
+                      { id: 'classification', label: 'Framework' },
+                      { id: 'dictation', label: 'Dictation' },
+                    ] as const
+                  ).map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={drawerTab === tab.id}
+                      className={`v2-tab ${drawerTab === tab.id ? 'is-active' : ''}`}
+                      onClick={() => setDrawerTab(tab.id)}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="v2-icon-btn"
+                  onClick={() => setShowSidePanel(false)}
+                  title="Collapse panel for full-width 3D (P)"
+                  aria-label="Collapse teaching panel"
+                >
+                  <X size={14} />
+                </button>
+              </div>
+
+              <div className="v2-s3d-panel-scroll">
+                {drawerTab === 'type' && (
+                  <>
+                    <div>
+                      <span className="v2-cat-label">{activeType.kicker}</span>
+                      <h1 className="v2-s3d-panel-title">{activeType.title}</h1>
+                    </div>
+
+                    <p className="v2-s3d-panel-def">{activeType.definition}</p>
+
+                    {radDepth && radDepth.sequences.length > 0 && (
+                      <div className="v2-s3d-panel-block">
+                        <span className="s3d-micro-head">SEQUENCE-BY-SEQUENCE SIGNAL MATRIX</span>
+                        <div className="v2-rad-table">
+                          {radDepth.sequences.map((row, idx) => (
+                            <div key={idx} className="v2-rad-seq-row">
+                              <span className="v2-rad-seq-name">{row.sequence}</span>
+                              <p className="v2-rad-seq-body">{row.appearance}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">CLINCHING FEATURE &amp; MANAGEMENT</span>
+                      <div className="v2-s3d-clinch-box">{activeType.whatItMeans}</div>
+                    </div>
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">KEY IMAGING CHECKPOINTS</span>
+                      <ul className="v2-s3d-panel-list">
+                        {activeType.onImaging.map((line, i) => (
+                          <li key={i}>{line}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">3D ANATOMICAL COMPONENTS</span>
+                      <p className="v2-s3d-components-line">{activeType.fragments.join(' · ')}</p>
+                    </div>
+                  </>
+                )}
+
+                {drawerTab === 'measurements' && (
+                  <>
+                    <div>
+                      <span className="v2-cat-label">QUANTITATIVE PROTOCOL</span>
+                      <h2 className="v2-s3d-panel-title">{activeType.title}</h2>
+                    </div>
+
+                    {radDepth && radDepth.measurements.length > 0 && (
+                      <div className="v2-s3d-panel-block">
+                        <span className="s3d-micro-head">MEASUREMENT PROTOCOL &amp; CUTOFFS</span>
+                        <div className="v2-rad-measure-list">
+                          {radDepth.measurements.map((m, idx) => (
+                            <div key={idx} className="v2-rad-measure-card">
+                              <div className="v2-rad-measure-head">{m.metric}</div>
+                              <p className="v2-rad-measure-method">{m.method}</p>
+                              <div className="v2-rad-measure-cutoff">{m.cutoff}</div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {radDepth && radDepth.mimics.length > 0 && (
+                      <div className="v2-s3d-panel-block">
+                        <span className="s3d-micro-head">DON’T CONFUSE WITH (MIMICS &amp; VARIANTS)</span>
+                        <div className="v2-rad-table">
+                          {radDepth.mimics.map((mx, idx) => (
+                            <div key={idx} className="v2-rad-seq-row">
+                              <span className="v2-rad-mimic-name">{mx.mimic}</span>
+                              <p className="v2-rad-seq-body">{mx.differentiator}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">HIGH-YIELD PITFALL</span>
+                      <div className="v2-s3d-pitfall-box">{studioDef.classification.pitfalls}</div>
+                    </div>
+                  </>
+                )}
+
+                {drawerTab === 'classification' && (
+                  <>
+                    <div>
+                      <span className="v2-cat-label">FRAMEWORK &amp; CORRELATION</span>
+                      <h2 className="v2-s3d-panel-title">
+                        {studioDef.titlePrefix}
+                        <em>{studioDef.titleItalic}</em>
+                      </h2>
+                    </div>
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">CLINICAL CASE CORRELATION</span>
+                      <button
+                        type="button"
+                        className="v2-rad-case-plate"
+                        onClick={() => setShowRealCase((v) => !v)}
+                        title="Toggle larger clinical reference plate"
+                      >
+                        <img src={studioDef.realCaseImage} alt={studioDef.realCaseTitle} />
+                        <span className="v2-rad-case-cap">{studioDef.realCaseTitle}</span>
+                      </button>
+                    </div>
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">WHY IT IS USED</span>
+                      <p className="v2-s3d-panel-def">{studioDef.classification.whyUsed}</p>
+                    </div>
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">GRADED ON</span>
+                      <p className="v2-s3d-panel-def">{studioDef.classification.gradedOn}</p>
+                    </div>
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">HOW TO READ IT</span>
+                      <p className="v2-s3d-panel-def">{studioDef.classification.readingIt}</p>
+                    </div>
+
+                    <div className="v2-s3d-panel-block">
+                      <span className="s3d-micro-head">HIGH-YIELD PITFALLS</span>
+                      <div className="v2-s3d-clinch-box">{studioDef.classification.pitfalls}</div>
+                    </div>
+                  </>
+                )}
+
+                {drawerTab === 'dictation' && (
+                  <>
+                    {radDepth && radDepth.surgeonChecklist.length > 0 && (
+                      <div className="v2-s3d-panel-block">
+                        <span className="s3d-micro-head">SURGEON / CLINICIAN ACTIONABLE CHECKLIST</span>
+                        <ul className="v2-s3d-panel-list v2-rad-checklist">
+                          {radDepth.surgeonChecklist.map((item, idx) => (
+                            <li key={idx}>{item}</li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    <div className="s3d-dictation-box">
+                      <div className="s3d-dictation-head">
+                        <span className="s3d-micro-head">LESION-SPECIFIC SYNOPTIC DICTATION</span>
+                        <button
+                          type="button"
+                          className="v2-btn-primary"
+                          style={{ height: '32px', padding: '0 14px', fontSize: '12.5px' }}
+                          onClick={copyDictation}
+                        >
+                          {copiedDictation ? <Check size={13} /> : <Copy size={13} />}
+                          <span>{copiedDictation ? 'Copied' : 'Copy'}</span>
+                        </button>
+                      </div>
+                      <pre className="v2-vaul-dictation">{activeDictationText}</pre>
+                    </div>
+                  </>
+                )}
+              </div>
+            </aside>
+          )}
+        </div>
+
+        <Drawer.Portal>
+          <Drawer.Overlay className="v2-vaul-overlay" />
+          <Drawer.Content className="v2-vaul-content" aria-describedby={undefined}>
+            <div className="v2-vaul-handle" />
+            <div className="v2-vaul-inner">
+              <div className="v2-vaul-head">
                 <div>
-                  <span className="s3d-micro-head">ON IMAGING</span>
-                  <ul className="s3d-bullets">
-                    {activeType.onImaging.map((line, i) => (
-                      <li key={i}>{line}</li>
-                    ))}
-                  </ul>
-                  <span className="s3d-micro-head">3D STRUCTURES / FRAGMENTS</span>
-                  <div className="s3d-frag-chips">
-                    {activeType.fragments.map((f, i) => (
-                      <span key={i} className="s3d-frag-chip">
-                        {f}
-                      </span>
+                  <span className="v2-cat-label">{activeType.kicker}</span>
+                  <Drawer.Title asChild>
+                    <h2 className="v2-section-title" style={{ fontSize: '28px', marginTop: '4px' }}>
+                      {activeType.title}
+                    </h2>
+                  </Drawer.Title>
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+                  <div className="v2-vaul-tabs" role="tablist">
+                    {(
+                      [
+                        { id: 'type', label: 'Imaging' },
+                        { id: 'measurements', label: 'Metrics' },
+                        { id: 'classification', label: 'Framework' },
+                        { id: 'dictation', label: 'Dictation' },
+                      ] as const
+                    ).map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        role="tab"
+                        aria-selected={drawerTab === tab.id}
+                        className={`v2-tab ${drawerTab === tab.id ? 'is-active' : ''}`}
+                        onClick={() => setDrawerTab(tab.id)}
+                      >
+                        {tab.label}
+                      </button>
                     ))}
                   </div>
+                  <Drawer.Close asChild>
+                    <button type="button" className="v2-icon-btn" aria-label="Close drawer">
+                      <X size={16} />
+                    </button>
+                  </Drawer.Close>
                 </div>
               </div>
-            )}
 
-            {drawerTab === 'classification' && (
-              <div className="s3d-drawer-grid">
-                <div>
-                  <span className="s3d-micro-head">WHY IT IS USED</span>
-                  <p className="s3d-body-copy">{studioDef.classification.whyUsed}</p>
-                  <span className="s3d-micro-head">GRADED ON</span>
-                  <p className="s3d-body-copy">{studioDef.classification.gradedOn}</p>
+              {drawerTab === 'type' && (
+                <div className="v2-vaul-grid">
+                  <div>
+                    <span className="s3d-micro-head">DEFINITION</span>
+                    <p className="s3d-serif-def">{activeType.definition}</p>
+                    <span className="s3d-micro-head">CLINICAL SIGNIFICANCE</span>
+                    <p className="s3d-body-copy">{activeType.whatItMeans}</p>
+                  </div>
+                  <div>
+                    <span className="s3d-micro-head">SEQUENCE-BY-SEQUENCE MATRIX</span>
+                    <div className="v2-rad-table">
+                      {(radDepth?.sequences ?? []).map((row, i) => (
+                        <div key={i} className="v2-rad-seq-row">
+                          <span className="v2-rad-seq-name">{row.sequence}</span>
+                          <p className="v2-rad-seq-body">{row.appearance}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <span className="s3d-micro-head">READING IT</span>
-                  <p className="s3d-body-copy">{studioDef.classification.readingIt}</p>
-                  <span className="s3d-micro-head">HIGH-YIELD PITFALLS</span>
-                  <p className="s3d-body-copy is-gold">{studioDef.classification.pitfalls}</p>
-                </div>
-              </div>
-            )}
+              )}
 
-            {drawerTab === 'dictation' && (
-              <div className="s3d-dictation-box">
-                <div className="s3d-dictation-head">
-                  <span className="s3d-micro-head">STRUCTURED READING-ROOM TEMPLATE</span>
-                  <button type="button" className="mc-btn-gold" onClick={copyDictation}>
-                    {copiedDictation ? <Check size={13} /> : <Copy size={13} />}
-                    <span>{copiedDictation ? 'Copied!' : 'Copy Dictation'}</span>
-                  </button>
+              {drawerTab === 'measurements' && (
+                <div className="v2-vaul-grid">
+                  <div>
+                    <span className="s3d-micro-head">MEASUREMENT PROTOCOL</span>
+                    <div className="v2-rad-measure-list">
+                      {(radDepth?.measurements ?? []).map((m, i) => (
+                        <div key={i} className="v2-rad-measure-card">
+                          <div className="v2-rad-measure-head">{m.metric}</div>
+                          <p className="v2-rad-measure-method">{m.method}</p>
+                          <div className="v2-rad-measure-cutoff">{m.cutoff}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="s3d-micro-head">DON’T CONFUSE WITH</span>
+                    <div className="v2-rad-table">
+                      {(radDepth?.mimics ?? []).map((mx, i) => (
+                        <div key={i} className="v2-rad-seq-row">
+                          <span className="v2-rad-mimic-name">{mx.mimic}</span>
+                          <p className="v2-rad-seq-body">{mx.differentiator}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 </div>
-                <pre className="s3d-dictation-pre">{studioDef.dictationTemplate}</pre>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
+              )}
+
+              {drawerTab === 'classification' && (
+                <div className="v2-vaul-grid">
+                  <div>
+                    <span className="s3d-micro-head">WHY IT IS USED</span>
+                    <p className="s3d-body-copy">{studioDef.classification.whyUsed}</p>
+                    <span className="s3d-micro-head">GRADED ON</span>
+                    <p className="s3d-body-copy">{studioDef.classification.gradedOn}</p>
+                  </div>
+                  <div>
+                    <span className="s3d-micro-head">READING IT</span>
+                    <p className="s3d-body-copy">{studioDef.classification.readingIt}</p>
+                    <span className="s3d-micro-head">HIGH-YIELD PITFALLS</span>
+                    <p className="s3d-body-copy is-gold">{studioDef.classification.pitfalls}</p>
+                  </div>
+                </div>
+              )}
+
+              {drawerTab === 'dictation' && (
+                <div className="s3d-dictation-box">
+                  <div className="s3d-dictation-head">
+                    <span className="s3d-micro-head">LESION-SPECIFIC SYNOPTIC DICTATION</span>
+                    <button type="button" className="v2-btn-primary" style={{ height: '34px' }} onClick={copyDictation}>
+                      {copiedDictation ? <Check size={13} /> : <Copy size={13} />}
+                      <span>{copiedDictation ? 'Copied' : 'Copy Dictation'}</span>
+                    </button>
+                  </div>
+                  <pre className="v2-vaul-dictation">{activeDictationText}</pre>
+                </div>
+              )}
+            </div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
     </div>
   );
 }

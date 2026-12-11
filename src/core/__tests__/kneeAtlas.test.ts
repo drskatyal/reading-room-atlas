@@ -18,6 +18,11 @@ import { ALL_JOINT_ATLASES, ANKLE_ATLAS } from '../../data/joints';
 import { ORDERED_MASTERCLASS_DECKS } from '../../data/masterclassDecks';
 import { STUDIO_3D_CATALOG } from '../../data/studio3dCatalog';
 import { ORGAN_SYSTEMS, SUBSPECIALTY_MODULES } from '../../data/subspecialtyCurriculum';
+import {
+  carveHillSachsDefect,
+  carveOrganicPlateauCrater,
+  sliceOrganicFractureSurface,
+} from '../studio3d/csgFractureEngine';
 import { sliceGeometryByPlane } from '../studio3d/fractureSlicer';
 import {
   buildKneeFellowshipReport,
@@ -485,6 +490,32 @@ describe('ReadingRoom Multi-Joint 3T Atlas & Platform Suite', () => {
     expect(sliced.negativeCortical.getAttribute('position').count).toBeGreaterThan(0);
     expect(sliced.positiveCap.getAttribute('position').count).toBeGreaterThan(0);
     expect(sliced.negativeCap.getAttribute('position').count).toBeGreaterThan(0);
+
+    // Verify three-bvh-csg organic fracture slicing, plateau crater carving, and Hill-Sachs carving
+    const csgSplit = sliceOrganicFractureSurface(
+      box,
+      new THREE.Vector3(0.9, 0.4, 0),
+      new THREE.Vector3(0, 0, 0),
+      0.024
+    );
+    expect(csgSplit.positiveCortical.getAttribute('position').count).toBeGreaterThan(24);
+    expect(csgSplit.negativeCortical.getAttribute('position').count).toBeGreaterThan(24);
+    expect(csgSplit.positiveCap.getAttribute('position').count).toBeGreaterThan(0);
+    expect(csgSplit.negativeCap.getAttribute('position').count).toBeGreaterThan(0);
+
+    box.computeBoundingBox();
+    const crater = carveOrganicPlateauCrater(box, 1, box.boundingBox!, true);
+    expect(crater.usedCsg).toBe(true);
+    expect(crater.hostCortical.getAttribute('position').count).toBeGreaterThan(60);
+    expect(crater.plugCortical.getAttribute('position').count).toBeGreaterThan(24);
+    expect(crater.hostCancellous.getAttribute('position').count).toBeGreaterThan(0);
+
+    const headProxy = new THREE.IcosahedronGeometry(1.1, 3);
+    const hs = carveHillSachsDefect(headProxy, 1);
+    expect(hs.usedCsg).toBe(true);
+    expect(hs.cortical.getAttribute('position').count).toBeGreaterThan(60);
+    expect(hs.impactionBed.getAttribute('position').count).toBeGreaterThan(12);
+    headProxy.dispose();
     box.dispose();
   });
 });

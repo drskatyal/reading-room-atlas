@@ -12,6 +12,7 @@ import '@fontsource/dm-mono/500.css';
 import './styles/tokens.css';
 import './styles/atlas.css';
 import './styles/masterclass.css';
+import './styles/studio-v2.css';
 import App from './App.tsx';
 
 createRoot(document.getElementById('root')!).render(

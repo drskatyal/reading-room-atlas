@@ -271,19 +271,23 @@ export function createComputedRadiographMaterial(options?: {
  * Tactile museum-grade ivory cortical bone material with PMREM environment reflections,
  * subtle Haversian micro-grain, and warm organic periosteal sheen.
  */
-export function createCorticalBoneMaterial(colorHex?: string): THREE.MeshPhysicalMaterial {
+export function createCorticalBoneMaterial(
+  colorHex?: string,
+  useVertexColors = false
+): THREE.MeshPhysicalMaterial {
   const isBrowser = typeof document !== 'undefined';
   const tex = isBrowser ? getCorticalTextures() : null;
   const mat = new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(colorHex ?? '#ebe3d5'),
-    roughness: 0.46,
+    color: new THREE.Color(useVertexColors ? '#ffffff' : (colorHex ?? '#ebe3d5')),
+    vertexColors: useVertexColors,
+    roughness: 0.44,
     metalness: 0.02,
     clearcoat: 0.16,
-    clearcoatRoughness: 0.38,
+    clearcoatRoughness: 0.36,
     sheen: 0.18,
-    sheenRoughness: 0.62,
+    sheenRoughness: 0.6,
     sheenColor: new THREE.Color('#fff6e8'),
-    envMapIntensity: 0.72,
+    envMapIntensity: 0.76,
     bumpMap: tex?.bumpMap ?? null,
     bumpScale: 0.0085,
     roughnessMap: tex?.roughnessMap ?? null,
@@ -299,16 +303,16 @@ export function createCancellousInteriorMaterial(): THREE.MeshStandardMaterial {
   const isBrowser = typeof document !== 'undefined';
   const tex = isBrowser ? getTrabecularTextures() : null;
   const mat = new THREE.MeshStandardMaterial({
-    color: new THREE.Color('#d27d7a'),
+    color: new THREE.Color('#e29b92'),
     map: tex?.map ?? null,
     bumpMap: tex?.bumpMap ?? null,
-    bumpScale: 0.044,
+    bumpScale: 0.052,
     roughnessMap: tex?.roughnessMap ?? null,
-    roughness: 0.92,
-    metalness: 0.03,
-    envMapIntensity: 0.45,
-    emissive: new THREE.Color('#2c080d'),
-    emissiveIntensity: 0.24,
+    roughness: 0.88,
+    metalness: 0.02,
+    envMapIntensity: 0.55,
+    emissive: new THREE.Color('#4a141b'),
+    emissiveIntensity: 0.42,
     side: THREE.DoubleSide,
   });
   mat.userData.kind = 'cancellous';

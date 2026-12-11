@@ -133,6 +133,7 @@ export function App() {
     initialRoute.mode === 'pathology' ? 'pathology' : 'anatomy'
   );
   const [theme, setTheme] = useState<ThemeMode>('darkroom');
+  const [searchOpen, setSearchOpen] = useState(false);
   const fsHostRef = useRef<HTMLDivElement | null>(null);
 
   const jointDef = useMemo(() => getJointAtlas(jointId), [jointId]);
@@ -922,6 +923,10 @@ export function App() {
           onChangeWorkspaceMode={handleWorkspaceModeChange}
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === 'darkroom' ? 'monograph' : 'darkroom'))}
+          onOpenSearch={() => setSearchOpen(true)}
+          onJumpSection={(sectionId) =>
+            document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth' })
+          }
         />
       )}
 
@@ -929,6 +934,8 @@ export function App() {
         <main className="atlas-stage-layout full-width">
           <LandingHomePage
             joints={ALL_JOINT_ATLASES}
+            searchOpen={searchOpen}
+            onSetSearchOpen={setSearchOpen}
             onLaunchJointMode={(targetJoint, targetMode, opts) =>
               switchJointAndMode(targetJoint, targetMode, opts)
             }

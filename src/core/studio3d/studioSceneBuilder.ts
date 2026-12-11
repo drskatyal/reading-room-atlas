@@ -1,7 +1,30 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
-import { sliceGeometryByPlane } from './fractureSlicer';
+import { buildBrainInteriorLesions, type BrainLandmarks } from './brainPathologySculptor';
+import {
+  carveOrganicPlateauCrater,
+  shadeFractureLineOnBone,
+  sliceOrganicFractureSurface,
+} from './csgFractureEngine';
+import {
+  buildAnatomicalIghlPouch,
+  buildBhaglBoneFleck,
+  buildBicepsAnchor,
+  buildCordMghl,
+  buildFlushLabrumArc,
+  buildGlenoidHyalineCartilage,
+  buildHumeralHeadCartilageCap,
+  buildPeriostealSleeve,
+  buildPosteriorPeriostealSleeve,
+  buildSculptedGlenoidVault,
+  buildSculptedProximalHumerus,
+  buildSplitBicepsLeaflets,
+  carveGlenoidRimWedge,
+  carveSculptedHillSachs,
+  shadeBonePathologyZone,
+} from './shoulderAnatomySculptor';
+import { createDarkroomContactShadow, ensureGeometryBvh } from './studioRenderer';
 import {
   createCancellousInteriorMaterial,
   createComputedRadiographMaterial,
@@ -17,6 +40,8 @@ export type StudioKind =
   | 'neuro-dementia'
   | 'neuro-leukodystrophy'
   | 'neuro-hiv-cns';
+
+export type BrainInteriorMode = 'open' | 'axial' | 'coronal' | 'glass';
 
 export interface Studio3DPart {
   id: string;
@@ -34,6 +59,10 @@ export interface Studio3DPart {
   isNeighbor?: boolean;
   isPathologyAccent?: boolean;
   isGlassCortex?: boolean;
+  isCutoutFragment?: boolean;
+  anatomicalGroup?: 'glenoid' | 'humerus';
+  brainLayer?: 'right-shell' | 'left-shell' | 'deep-core' | 'lesion';
+  baseOpacity?: number;
   corticalMeshes: THREE.Mesh[];
   cancellousMeshes: THREE.Mesh[];
 }
@@ -43,6 +72,7 @@ export interface BuiltStudioScene {
   parts: Studio3DPart[];
   boundingRadius: number;
   center: THREE.Vector3;
+  mmPerUnit: number;
   dispose: () => void;
 }
 
@@ -125,79 +155,6 @@ function mergeGeometriesSimple(geos: THREE.BufferGeometry[]): THREE.BufferGeomet
   return out;
 }
 
-/**
- * Carves a real depressed cortical + subchondral bone plug directly out of a real Tibia mesh
- * using 3 anatomical bounding planes (floor, medial wall, anterior/posterior bounds) so the
- * depressed articular surface is REAL sculpted bone, NEVER a primitive cylinder.
- */
-function carvePlateauPlug(
-  sourceTibia: THREE.BufferGeometry,
-  latSign: number,
-  tb: THREE.Box3
-): {
-  hostCortical: THREE.BufferGeometry;
-  hostCaps: THREE.BufferGeometry;
-  plugCortical: THREE.BufferGeometry;
-  plugCaps: THREE.BufferGeometry;
-} {
-  const topY = tb.max.y;
-  const wX = tb.max.x - tb.min.x;
-  const dZ = tb.max.z - tb.min.z;
-
-  // 1. Horizontal subchondral floor cut first so the entire tibial shaft below topY - 0.34 stays 100% seamless!
-  const cutFloor = sliceGeometryByPlane(
-    sourceTibia,
-    new THREE.Vector3(0, 1, 0),
-    new THREE.Vector3(0, topY - 0.34, 0)
-  );
-  // 2. Medial boundary of lateral depressed plug (near intercondylar eminence)
-  const cutMed = sliceGeometryByPlane(
-    cutFloor.positiveCortical,
-    new THREE.Vector3(latSign, 0, 0),
-    new THREE.Vector3(latSign * wX * 0.1, topY - 0.16, 0)
-  );
-  // 3. Outer lateral rim boundary (leaves intact rim in Type III, meets wedge in Type II)
-  const cutOuter = sliceGeometryByPlane(
-    cutMed.positiveCortical,
-    new THREE.Vector3(-latSign, 0, 0),
-    new THREE.Vector3(latSign * wX * 0.36, topY - 0.16, 0)
-  );
-  // 4. Anterior/posterior trim so plug sits cleanly in central lateral plateau
-  const cutAnt = sliceGeometryByPlane(
-    cutOuter.positiveCortical,
-    new THREE.Vector3(0, 0, -1),
-    new THREE.Vector3(0, topY - 0.16, dZ * 0.24)
-  );
-  const cutPost = sliceGeometryByPlane(
-    cutAnt.positiveCortical,
-    new THREE.Vector3(0, 0, 1),
-    new THREE.Vector3(0, topY - 0.16, -dZ * 0.24)
-  );
-
-  const hostCortical = mergeGeometriesSimple([
-    cutFloor.negativeCortical,
-    cutMed.negativeCortical,
-    cutOuter.negativeCortical,
-    cutAnt.negativeCortical,
-    cutPost.negativeCortical,
-  ]);
-  // Only include the vertical walls of the carved depression cavity (never the full-width floor cap)
-  const hostCaps = mergeGeometriesSimple([
-    cutMed.negativeCap,
-    cutOuter.negativeCap,
-  ]);
-  const plugCortical = cutPost.positiveCortical;
-  const plugCaps = mergeGeometriesSimple([
-    cutFloor.positiveCap,
-    cutMed.positiveCap,
-    cutOuter.positiveCap,
-    cutAnt.positiveCap,
-    cutPost.positiveCap,
-  ]);
-
-  return { hostCortical, hostCaps, plugCortical, plugCaps };
-}
-
 function makePart(
   id: string,
   label: string,
@@ -214,6 +171,9 @@ function makePart(
     isNeighbor?: boolean;
     isPathologyAccent?: boolean;
     isGlassCortex?: boolean;
+    isCutoutFragment?: boolean;
+    anatomicalGroup?: 'glenoid' | 'humerus';
+    brainLayer?: 'right-shell' | 'left-shell' | 'deep-core' | 'lesion';
     opacity?: number;
   }
 ): Studio3DPart {
@@ -230,21 +190,28 @@ function makePart(
   }
   group.position.copy(center);
 
-  const defaultHex = opts.defaultColorHex ?? (opts.isNeighbor ? '#224278' : '#ebe3d5');
+  const hasVCol = Boolean(corticalGeo.getAttribute('color'));
+  const defaultHex = opts.defaultColorHex ?? (opts.isNeighbor ? '#224278' : '#ede5d6');
   const mat = opts.isNeighbor
     ? createGhostedNeighborMaterial()
     : opts.isGlassCortex || opts.opacity !== undefined
       ? createGlassBrainMaterial(opts.colorHex, opts.opacity ?? 0.22)
-      : createCorticalBoneMaterial(defaultHex);
+      : createCorticalBoneMaterial(defaultHex, hasVCol);
+  if (opts.brainLayer === 'right-shell' || opts.brainLayer === 'left-shell') {
+    mat.side = THREE.DoubleSide;
+  }
 
   const cMesh = new THREE.Mesh(corticalGeo, mat);
+  ensureGeometryBvh(corticalGeo);
   cMesh.userData.partId = id;
+  cMesh.userData.hasVertexColors = hasVCol;
   cMesh.castShadow = !opts.isNeighbor && !opts.isGlassCortex;
   cMesh.receiveShadow = !opts.isNeighbor && !opts.isGlassCortex;
   group.add(cMesh);
 
   const cancellousMeshes: THREE.Mesh[] = [];
   if (cancellousGeo && cancellousGeo.getAttribute('position')?.count) {
+    ensureGeometryBvh(cancellousGeo);
     const capMesh = new THREE.Mesh(cancellousGeo, createCancellousInteriorMaterial());
     capMesh.userData.partId = id;
     group.add(capMesh);
@@ -267,6 +234,10 @@ function makePart(
     isNeighbor: opts.isNeighbor,
     isPathologyAccent: opts.isPathologyAccent,
     isGlassCortex: opts.isGlassCortex,
+    isCutoutFragment: opts.isCutoutFragment,
+    anatomicalGroup: opts.anatomicalGroup,
+    brainLayer: opts.brainLayer,
+    baseOpacity: opts.opacity,
     corticalMeshes: [cMesh],
     cancellousMeshes,
   };
@@ -333,101 +304,117 @@ async function buildSchatzkerScene(typeId: string): Promise<BuiltStudioScene> {
     root.add(p.group);
   }
 
+  let mmPerUnit = 38.5;
   if (tibia && tibia.boundingBox) {
     const tb = tibia.boundingBox;
     const topY = tb.max.y;
     const midY = (tb.max.y + tb.min.y) * 0.5;
     const wX = tb.max.x - tb.min.x;
+    if (wX > 0.1) mmPerUnit = 75.0 / wX;
 
     if (typeId === 'I') {
-      const cut = sliceGeometryByPlane(
-        tibia,
-        new THREE.Vector3(latSign * 0.92, 0.38, 0.04),
-        new THREE.Vector3(latSign * wX * 0.17, topY - 0.55, 0)
-      );
+      const pNorm = new THREE.Vector3(latSign * 0.92, 0.38, 0.04);
+      const pPt = new THREE.Vector3(latSign * wX * 0.17, topY - 0.55, 0);
+      const cut = sliceOrganicFractureSurface(tibia, pNorm, pPt, 0.022);
+      shadeFractureLineOnBone(cut.negativeCortical, pNorm, pPt, 0.28);
+      shadeFractureLineOnBone(cut.positiveCortical, pNorm, pPt, 0.28);
       const mainP = makePart('tibia-shaft', 'Tibia', cut.negativeCortical, cut.negativeCap, { colorHex: '#e2dacb' });
       const wedgeP = makePart('lateral-wedge', 'Lateral wedge', cut.positiveCortical, cut.positiveCap, {
         colorHex: '#94b49f',
-        displacedPos: [latSign * 0.2, -0.1, 0.03],
-        displacedRot: [0, 0, latSign * -0.09],
-        explodePos: [latSign * 0.72, 0.16, 0.06],
+        displacedPos: [latSign * 0.42, -0.06, 0.06],
+        displacedRot: [0, 0, latSign * -0.14],
+        explodePos: [latSign * 0.78, 0.18, 0.08],
+        isCutoutFragment: true,
       });
       parts.push(mainP, wedgeP);
       root.add(mainP.group, wedgeP.group);
     } else if (typeId === 'II') {
-      // Slice lateral wedge FIRST, then carve REAL depressed articular plug from the remaining lateral plateau!
-      const cutWedge = sliceGeometryByPlane(
-        tibia,
-        new THREE.Vector3(latSign * 0.91, 0.41, 0.04),
-        new THREE.Vector3(latSign * wX * 0.25, topY - 0.52, 0)
-      );
-      const carved = carvePlateauPlug(cutWedge.negativeCortical, latSign, tb);
+      // Organic CSG lateral split wedge + organic concave depressed articular crater!
+      const pNorm = new THREE.Vector3(latSign * 0.91, 0.41, 0.04);
+      const pPt = new THREE.Vector3(latSign * wX * 0.25, topY - 0.52, 0);
+      const cutWedge = sliceOrganicFractureSurface(tibia, pNorm, pPt, 0.022);
+      const carved = carveOrganicPlateauCrater(cutWedge.negativeCortical, latSign, tb, false);
+      const craterCenter = new THREE.Vector3(latSign * wX * 0.20, topY - 0.12, (tb.max.z - tb.min.z) * 0.05);
+      shadeFractureLineOnBone(carved.hostCortical, pNorm, pPt, 0.26);
+      shadeBonePathologyZone(carved.hostCortical, craterCenter, 0.45, '#b8424c', 0.55);
+      shadeFractureLineOnBone(cutWedge.positiveCortical, pNorm, pPt, 0.28);
+      shadeBonePathologyZone(carved.plugCortical, craterCenter, 0.42, '#b8424c', 0.52);
+
       const mainP = makePart(
         'tibia-shaft',
         'Tibia',
         carved.hostCortical,
-        mergeGeometriesSimple([cutWedge.negativeCap, carved.hostCaps]),
+        mergeGeometriesSimple([cutWedge.negativeCap, carved.hostCancellous]),
         { colorHex: '#e2dacb' }
       );
       const wedgeP = makePart('lateral-wedge', 'Lateral wedge', cutWedge.positiveCortical, cutWedge.positiveCap, {
         colorHex: '#94b49f',
-        displacedPos: [latSign * 0.24, -0.13, 0.03],
-        displacedRot: [0, 0, latSign * -0.11],
-        explodePos: [latSign * 0.78, 0.14, 0.06],
+        displacedPos: [latSign * 0.44, -0.08, 0.06],
+        displacedRot: [0, 0, latSign * -0.14],
+        explodePos: [latSign * 0.82, 0.16, 0.08],
+        isCutoutFragment: true,
       });
-      const plugP = makePart('depressed-plug', 'Depressed joint surface', carved.plugCortical, carved.plugCaps, {
+      const plugP = makePart('depressed-plug', 'Depressed joint surface', carved.plugCortical, carved.plugCancellous, {
         colorHex: '#d4a373',
-        defaultColorHex: '#e6d6bd',
-        displacedPos: [0, -0.22, 0],
-        displacedRot: [0.04, 0, latSign * -0.08],
-        explodePos: [latSign * 0.14, 0.62, 0.06],
+        defaultColorHex: '#ede5d6',
+        displacedPos: [latSign * 0.04, -0.26, 0.02],
+        displacedRot: [0.05, 0, latSign * -0.09],
+        explodePos: [latSign * 0.14, 0.64, 0.06],
         pinSublabel: 'Depressed 6–8 mm',
+        isCutoutFragment: true,
       });
       parts.push(mainP, wedgeP, plugP);
       root.add(mainP.group, wedgeP.group, plugP.group);
     } else if (typeId === 'III') {
-      // Pure central depression carved directly out of real Tibia plateau with intact outer rim
-      const carved = carvePlateauPlug(tibia, latSign, tb);
-      const mainP = makePart('tibia-shaft', 'Tibia (intact rim)', carved.hostCortical, carved.hostCaps, {
+      // Pure central organic CSG depression crater preserving an intact outer lateral cortical rim
+      const carved = carveOrganicPlateauCrater(tibia, latSign, tb, true);
+      const craterCenter = new THREE.Vector3(latSign * wX * 0.22, topY - 0.12, (tb.max.z - tb.min.z) * 0.05);
+      shadeBonePathologyZone(carved.hostCortical, craterCenter, 0.44, '#b8424c', 0.58);
+      shadeBonePathologyZone(carved.plugCortical, craterCenter, 0.4, '#b8424c', 0.52);
+
+      const mainP = makePart('tibia-shaft', 'Tibia (intact rim)', carved.hostCortical, carved.hostCancellous, {
         colorHex: '#e2dacb',
       });
-      const plugP = makePart('depressed-plug', 'Depressed joint surface', carved.plugCortical, carved.plugCaps, {
+      const plugP = makePart('depressed-plug', 'Depressed joint surface', carved.plugCortical, carved.plugCancellous, {
         colorHex: '#d4a373',
-        defaultColorHex: '#e6d6bd',
-        displacedPos: [0, -0.2, 0],
+        defaultColorHex: '#ede5d6',
+        displacedPos: [0, -0.25, 0],
         explodePos: [0, 0.64, 0.04],
         pinSublabel: 'Depressed 5–6 mm',
+        isCutoutFragment: true,
       });
       parts.push(mainP, plugP);
       root.add(mainP.group, plugP.group);
     } else if (typeId === 'IV') {
       const medSign = -latSign;
-      const cut = sliceGeometryByPlane(
-        tibia,
-        new THREE.Vector3(medSign * 0.88, 0.48, -0.04),
-        new THREE.Vector3(medSign * wX * 0.08, topY - 0.62, 0)
-      );
+      const pNorm = new THREE.Vector3(medSign * 0.88, 0.48, -0.04);
+      const pPt = new THREE.Vector3(medSign * wX * 0.08, topY - 0.62, 0);
+      const cut = sliceOrganicFractureSurface(tibia, pNorm, pPt, 0.024);
+      shadeFractureLineOnBone(cut.negativeCortical, pNorm, pPt, 0.28);
+      shadeFractureLineOnBone(cut.positiveCortical, pNorm, pPt, 0.28);
       const mainP = makePart('tibia-shaft', 'Tibia', cut.negativeCortical, cut.negativeCap, { colorHex: '#e2dacb' });
       const medP = makePart('medial-condyle', 'Medial condyle', cut.positiveCortical, cut.positiveCap, {
         colorHex: '#d4a373',
-        displacedPos: [medSign * 0.24, -0.2, -0.03],
-        displacedRot: [0, 0, medSign * -0.12],
-        explodePos: [medSign * 0.76, 0.2, -0.05],
+        displacedPos: [medSign * 0.42, -0.18, -0.04],
+        displacedRot: [0, 0, medSign * -0.14],
+        explodePos: [medSign * 0.78, 0.2, -0.05],
+        isCutoutFragment: true,
       });
       parts.push(mainP, medP);
       root.add(mainP.group, medP.group);
     } else if (typeId === 'V') {
       const medSign = -latSign;
-      const cutLat = sliceGeometryByPlane(
-        tibia,
-        new THREE.Vector3(latSign * 0.9, 0.44, 0.04),
-        new THREE.Vector3(latSign * wX * 0.16, topY - 0.56, 0)
-      );
-      const cutMed = sliceGeometryByPlane(
-        cutLat.negativeCortical,
-        new THREE.Vector3(medSign * 0.9, 0.44, -0.04),
-        new THREE.Vector3(medSign * wX * 0.14, topY - 0.58, 0)
-      );
+      const latNorm = new THREE.Vector3(latSign * 0.9, 0.44, 0.04);
+      const latPt = new THREE.Vector3(latSign * wX * 0.16, topY - 0.56, 0);
+      const medNorm = new THREE.Vector3(medSign * 0.9, 0.44, -0.04);
+      const medPt = new THREE.Vector3(medSign * wX * 0.14, topY - 0.58, 0);
+      const cutLat = sliceOrganicFractureSurface(tibia, latNorm, latPt, 0.022);
+      const cutMed = sliceOrganicFractureSurface(cutLat.negativeCortical, medNorm, medPt, 0.022);
+      shadeFractureLineOnBone(cutMed.negativeCortical, latNorm, latPt, 0.25);
+      shadeFractureLineOnBone(cutMed.negativeCortical, medNorm, medPt, 0.25);
+      shadeFractureLineOnBone(cutLat.positiveCortical, latNorm, latPt, 0.28);
+      shadeFractureLineOnBone(cutMed.positiveCortical, medNorm, medPt, 0.28);
+
       const shaftP = makePart(
         'shaft-eminence',
         'Shaft and eminence',
@@ -437,40 +424,46 @@ async function buildSchatzkerScene(typeId: string): Promise<BuiltStudioScene> {
       );
       const latP = makePart('lateral-condyle', 'Lateral condyle', cutLat.positiveCortical, cutLat.positiveCap, {
         colorHex: '#94b49f',
-        displacedPos: [latSign * 0.22, -0.14, 0.04],
-        displacedRot: [0, 0, latSign * -0.1],
-        explodePos: [latSign * 0.78, 0.22, 0.06],
+        displacedPos: [latSign * 0.38, -0.12, 0.04],
+        displacedRot: [0, 0, latSign * -0.12],
+        explodePos: [latSign * 0.8, 0.22, 0.06],
+        isCutoutFragment: true,
       });
       const medP = makePart('medial-condyle', 'Medial condyle', cutMed.positiveCortical, cutMed.positiveCap, {
         colorHex: '#d4a373',
-        displacedPos: [medSign * 0.22, -0.15, -0.04],
-        displacedRot: [0, 0, medSign * -0.1],
-        explodePos: [medSign * 0.78, 0.22, -0.06],
+        displacedPos: [medSign * 0.38, -0.13, -0.04],
+        displacedRot: [0, 0, medSign * -0.12],
+        explodePos: [medSign * 0.8, 0.22, -0.06],
+        isCutoutFragment: true,
       });
       parts.push(shaftP, latP, medP);
       root.add(shaftP.group, latP.group, medP.group);
     } else {
       const medSign = -latSign;
-      const cutMeta = sliceGeometryByPlane(
-        tibia,
-        new THREE.Vector3(0.08, 0.99, 0.04),
-        new THREE.Vector3(0, midY + 0.18, 0)
-      );
-      const cutLat = sliceGeometryByPlane(
-        cutMeta.positiveCortical,
-        new THREE.Vector3(latSign * 0.98, 0.16, 0.03),
-        new THREE.Vector3(latSign * wX * 0.1, topY - 0.45, 0)
-      );
+      const metaNorm = new THREE.Vector3(0.08, 0.99, 0.04);
+      const metaPt = new THREE.Vector3(0, midY + 0.18, 0);
+      const latNorm = new THREE.Vector3(latSign * 0.98, 0.16, 0.03);
+      const latPt = new THREE.Vector3(latSign * wX * 0.1, topY - 0.45, 0);
+      const cutMeta = sliceOrganicFractureSurface(tibia, metaNorm, metaPt, 0.026);
+      const cutLat = sliceOrganicFractureSurface(cutMeta.positiveCortical, latNorm, latPt, 0.022);
+      shadeFractureLineOnBone(cutMeta.negativeCortical, metaNorm, metaPt, 0.28);
+      shadeFractureLineOnBone(cutLat.positiveCortical, metaNorm, metaPt, 0.26);
+      shadeFractureLineOnBone(cutLat.positiveCortical, latNorm, latPt, 0.24);
+      shadeFractureLineOnBone(cutLat.negativeCortical, metaNorm, metaPt, 0.26);
+      shadeFractureLineOnBone(cutLat.negativeCortical, latNorm, latPt, 0.24);
+
       const shaftP = makePart('shaft', 'Tibial shaft', cutMeta.negativeCortical, cutMeta.negativeCap, {
         colorHex: '#e2dacb',
-        displacedPos: [0, -0.22, 0],
-        explodePos: [0, -0.58, 0],
+        displacedPos: [0, -0.32, 0],
+        explodePos: [0, -0.62, 0],
+        isCutoutFragment: true,
       });
       const latP = makePart('lateral-condyle', 'Lateral condyle', cutLat.positiveCortical, cutLat.positiveCap, {
         colorHex: '#94b49f',
-        displacedPos: [latSign * 0.26, 0.06, 0.04],
-        displacedRot: [0, 0, latSign * -0.1],
-        explodePos: [latSign * 0.82, 0.34, 0.06],
+        displacedPos: [latSign * 0.36, 0.12, 0.04],
+        displacedRot: [0, 0, latSign * -0.11],
+        explodePos: [latSign * 0.84, 0.34, 0.06],
+        isCutoutFragment: true,
       });
       const medP = makePart(
         'medial-condyle',
@@ -479,9 +472,10 @@ async function buildSchatzkerScene(typeId: string): Promise<BuiltStudioScene> {
         mergeGeometriesSimple([cutMeta.positiveCap, cutLat.negativeCap]),
         {
           colorHex: '#d4a373',
-          displacedPos: [medSign * 0.22, 0.04, -0.04],
-          displacedRot: [0, 0, medSign * -0.09],
-          explodePos: [medSign * 0.82, 0.32, -0.06],
+          displacedPos: [medSign * 0.32, 0.1, -0.04],
+          displacedRot: [0, 0, medSign * -0.1],
+          explodePos: [medSign * 0.84, 0.32, -0.06],
+          isCutoutFragment: true,
         }
       );
       parts.push(shaftP, latP, medP);
@@ -489,7 +483,7 @@ async function buildSchatzkerScene(typeId: string): Promise<BuiltStudioScene> {
     }
   }
 
-  return finalizeScene(root, parts);
+  return finalizeScene(root, parts, mmPerUnit);
 }
 
 /* ============================================================================
@@ -545,17 +539,18 @@ async function buildWeberAnkleScene(typeId: string): Promise<BuiltStudioScene> {
   if (tib && tib.boundingBox) {
     const tb = tib.boundingBox;
     if (typeId === 'C' || typeId === 'Maisonneuve') {
-      const cutM = sliceGeometryByPlane(
-        tib,
-        new THREE.Vector3(0.85, -0.52, 0),
-        new THREE.Vector3(tb.max.x - 0.35, tb.min.y + 0.32, 0)
-      );
+      const mNorm = new THREE.Vector3(0.85, -0.52, 0);
+      const mPt = new THREE.Vector3(tb.max.x - 0.35, tb.min.y + 0.32, 0);
+      const cutM = sliceOrganicFractureSurface(tib, mNorm, mPt, 0.02);
+      shadeFractureLineOnBone(cutM.negativeCortical, mNorm, mPt, 0.24);
+      shadeFractureLineOnBone(cutM.positiveCortical, mNorm, mPt, 0.24);
       const tMain = makePart('tibia', 'Distal tibia', cutM.negativeCortical, cutM.negativeCap, { colorHex: '#e2dacb' });
       const mMal = makePart('medial-mal', 'Medial malleolus', cutM.positiveCortical, cutM.positiveCap, {
         colorHex: '#d4a373',
-        displacedPos: [0.2, -0.12, 0.02],
-        displacedRot: [0, 0, -0.12],
+        displacedPos: [0.34, -0.16, 0.03],
+        displacedRot: [0, 0, -0.16],
         explodePos: [0.7, -0.25, 0.05],
+        isCutoutFragment: true,
       });
       parts.push(tMain, mMal);
       root.add(tMain.group, mMal.group);
@@ -586,13 +581,17 @@ async function buildWeberAnkleScene(typeId: string): Promise<BuiltStudioScene> {
           ? new THREE.Vector3(-0.42, 0.86, 0.28)
           : new THREE.Vector3(-0.18, 0.97, 0.12);
 
-    const cutF = sliceGeometryByPlane(fib, normal, new THREE.Vector3((fb.min.x + fb.max.x) * 0.5, fracY, 0));
+    const fPt = new THREE.Vector3((fb.min.x + fb.max.x) * 0.5, fracY, 0);
+    const cutF = sliceOrganicFractureSurface(fib, normal, fPt, 0.018);
+    shadeFractureLineOnBone(cutF.positiveCortical, normal, fPt, 0.22);
+    shadeFractureLineOnBone(cutF.negativeCortical, normal, fPt, 0.22);
     const proxF = makePart('fib-prox', 'Proximal fibula', cutF.positiveCortical, cutF.positiveCap, { colorHex: '#e5ddd0' });
     const distF = makePart('fib-dist', 'Lateral malleolus fragment', cutF.negativeCortical, cutF.negativeCap, {
       colorHex: '#94b49f',
-      displacedPos: typeId === 'A' ? [-0.14, -0.16, 0] : [-0.24, -0.12, -0.1],
-      displacedRot: [0.05, 0.12, 0.12],
+      displacedPos: typeId === 'A' ? [-0.26, -0.22, 0] : [-0.36, -0.14, -0.12],
+      displacedRot: [0.06, 0.14, 0.16],
       explodePos: [-0.72, -0.22, -0.1],
+      isCutoutFragment: true,
       pinSublabel:
         typeId === 'A'
           ? 'Infrasyndesmotic'
@@ -629,195 +628,453 @@ async function buildWeberAnkleScene(typeId: string): Promise<BuiltStudioScene> {
     root.add(dp.group);
   }
 
-  return finalizeScene(root, parts);
+  return finalizeScene(root, parts, 34.0);
 }
 
 /* ============================================================================
- * 3. 3D SHOULDER INSTABILITY (100% REAL SHOULDER GLB — ZERO TORUSES/CUBES!)
+ * 3. TEXTBOOK-SCULPTED 3D SHOULDER INSTABILITY (PEAR GLENOID + HUMERAL HEAD)
+ *    Zero floating plastic tubes! Flush triangular labral clock, bone-surface
+ *    pathology shading, real three-bvh-csg rim & Hill-Sachs wedge cut-outs
+ *    animated cleanly like a surgical explainer video.
  * ============================================================================ */
 async function buildShoulderInstabilityScene(typeId: string): Promise<BuiltStudioScene> {
   const root = new THREE.Group();
   const parts: Studio3DPart[] = [];
-  const glb = await loadCachedGlb('/models/shoulder-3t.glb');
+  const S = 1.28;
 
-  const rawScap = extractNamedGeometry(glb, (n) => /^scapula$/i.test(n));
-  const rawHum = extractNamedGeometry(glb, (n) => /^humerus$/i.test(n));
-  const rawLabrum = extractNamedGeometry(glb, (n) => /^glenoidlabrum$/i.test(n));
-  const rawCart = extractNamedGeometry(glb, (n) => /^glenoidcartilage$/i.test(n));
-  const rawIghl = extractNamedGeometry(glb, (n) => /^ighl$/i.test(n));
-  const rawMghl = extractNamedGeometry(glb, (n) => /^mghl_sghl$/i.test(n));
-  const rawBiceps = extractNamedGeometry(glb, (n) => /^longheadbiceps$/i.test(n));
+  const isBankart = typeId === 'Bankart';
+  const isPerthes = typeId === 'Perthes';
+  const isAlpsa = typeId === 'ALPSA';
+  const isGlad = typeId === 'GLAD';
+  const isHagl = typeId === 'HAGL';
+  const isBhagl = typeId === 'BHAGL';
+  const isHaglFamily = isHagl || isBhagl;
+  const isHillSachs = typeId === 'Hill-Sachs';
+  const isSlap = typeId === 'SLAP';
+  const isSlapIV = typeId === 'SLAP-IV';
+  const isReverse = typeId === 'Reverse';
+  const isKim = typeId === 'Kim';
+  const isPolpsa = typeId === 'POLPSA';
+  const isBuford = typeId === 'Buford';
 
-  const refBox = new THREE.Box3();
-  if (rawHum) {
-    rawHum.computeBoundingBox();
-    refBox.copy(rawHum.boundingBox!);
-  }
-  const c = new THREE.Vector3();
-  const sz = new THREE.Vector3();
-  refBox.getCenter(c);
-  refBox.getSize(sz);
-  const scale = sz.y > 0.01 ? 3.2 / sz.y : 1;
+  // 1. Pear-Shaped Glenoid Vault & Coracoid (real CSG rim wedge ONLY for bony Bankart / Reverse Bankart)
+  const baseGlenoid = buildSculptedGlenoidVault(S);
 
-  const prep = (g: THREE.BufferGeometry | null) => {
-    if (!g) return null;
-    g.translate(-c.x, -c.y, -c.z);
-    g.scale(scale, scale, scale);
-    g.computeBoundingBox();
-    return g;
-  };
+  if (isBankart || isReverse) {
+    const zone = isBankart ? 'anteroinferior' : 'posteroinferior';
+    const carved = carveGlenoidRimWedge(baseGlenoid, zone, S);
+    baseGlenoid.dispose();
 
-  const scap = prep(rawScap);
-  const hum = prep(rawHum);
-  const labrum = prep(rawLabrum);
-  const cart = prep(rawCart);
-  const ighl = prep(rawIghl);
-  const mghl = prep(rawMghl);
-  const biceps = prep(rawBiceps);
-
-  if (scap) {
-    const p = makePart('scapula', 'Glenoid & Scapula', scap, null, {
-      colorHex: '#e6dfd1',
-      explodePos: [-0.55, 0, 0],
+    const hostP = makePart('glenoid-vault', 'Glenoid Vault & Neck', carved.hostCortical, carved.hostCancellous, {
+      colorHex: '#ede5d6',
+      defaultColorHex: '#ede5d6',
+      explodePos: [0.65, 0, 0],
+      anatomicalGroup: 'glenoid',
     });
-    parts.push(p);
-    root.add(p.group);
-  }
-  if (cart) {
-    const p = makePart('glenoid-cart', 'Glenoid Cartilage', cart, null, {
-      colorHex: typeId === 'GLAD' ? '#e05263' : '#9cc5d8',
-      defaultColorHex: typeId === 'GLAD' ? '#e05263' : '#c6dce6',
-      explodePos: [-0.32, 0, 0.05],
-      isPathologyAccent: typeId === 'GLAD',
-      pinSublabel: typeId === 'GLAD' ? 'Chondral defect' : undefined,
+
+    const wedgeDisp: [number, number, number] = isBankart
+      ? [-0.36, -0.22, 0.44]
+      : [-0.34, -0.18, -0.44];
+    const wedgeRot: [number, number, number] = isBankart
+      ? [0.16, -0.24, 0.14]
+      : [-0.16, 0.24, 0.14];
+    const wedgeLabel = isBankart
+      ? 'Anteroinferior Rim Avulsion (3–6)'
+      : 'Posteroinferior Rim Tear (6–9)';
+
+    const wedgeP = makePart('glenoid-cutout', wedgeLabel, carved.wedgeCortical, carved.wedgeCancellous, {
+      colorHex: '#d48c78',
+      defaultColorHex: '#ede5d6',
+      displacedPos: wedgeDisp,
+      displacedRot: wedgeRot,
+      explodePos: [wedgeDisp[0] * 1.4, wedgeDisp[1] * 1.4, wedgeDisp[2] * 1.4],
+      pinSublabel: isBankart ? 'Bankart cut-out' : 'Reverse Bankart',
+      isCutoutFragment: true,
+      anatomicalGroup: 'glenoid',
     });
-    parts.push(p);
-    root.add(p.group);
-  }
-  if (hum) {
-    const isAber = typeId === 'Perthes';
-    const isHillSachs = typeId === 'Hill-Sachs';
-    const p = makePart('humerus', isHillSachs ? 'Humeral Head (Hill-Sachs)' : 'Humeral Head', hum, null, {
-      colorHex: '#224278',
-      isNeighbor: !isHillSachs,
-      displacedPos: isHillSachs ? [-0.26, -0.08, 0.12] : isAber ? [0.16, 0.34, 0] : [0, 0, 0],
-      displacedRot: isAber ? [0, 0, -0.52] : [0, 0, 0],
-      explodePos: [0.72, 0, 0.1],
-      pinSublabel: isHillSachs ? 'Off-Track Engaging' : undefined,
+
+    parts.push(hostP, wedgeP);
+    root.add(hostP.group, wedgeP.group);
+  } else {
+    // Shade localized subchondral/periosteal pathology directly onto the ivory glenoid bone!
+    if (isAlpsa) {
+      shadeBonePathologyZone(baseGlenoid, new THREE.Vector3(0.24 * S, -0.40 * S, 0.44 * S), 0.72 * S, '#b8424c', 0.80);
+    } else if (isPerthes) {
+      shadeBonePathologyZone(baseGlenoid, new THREE.Vector3(0.06 * S, -0.40 * S, 0.46 * S), 0.56 * S, '#c2545d', 0.68);
+    } else if (isGlad) {
+      shadeBonePathologyZone(baseGlenoid, new THREE.Vector3(-0.02 * S, -0.28 * S, 0.34 * S), 0.48 * S, '#c8424f', 0.85);
+    } else if (isSlap || isSlapIV) {
+      shadeBonePathologyZone(baseGlenoid, new THREE.Vector3(0.02 * S, 0.76 * S, 0.04 * S), 0.50 * S, '#c04450', 0.80);
+    } else if (isKim) {
+      shadeBonePathologyZone(baseGlenoid, new THREE.Vector3(0.02 * S, -0.36 * S, -0.44 * S), 0.56 * S, '#c8424f', 0.84);
+    } else if (isPolpsa) {
+      shadeBonePathologyZone(baseGlenoid, new THREE.Vector3(0.24 * S, -0.40 * S, -0.44 * S), 0.72 * S, '#b8424c', 0.80);
+    } else if (isBuford) {
+      shadeBonePathologyZone(baseGlenoid, new THREE.Vector3(0.02 * S, 0.40 * S, 0.36 * S), 0.44 * S, '#5698c4', 0.46);
+    }
+
+    const hostP = makePart('glenoid-vault', 'Glenoid Vault & Coracoid', baseGlenoid, null, {
+      colorHex: '#ede5d6',
+      defaultColorHex: '#ede5d6',
+      explodePos: [0.65, 0, 0],
+      anatomicalGroup: 'glenoid',
     });
-    parts.push(p);
-    root.add(p.group);
+    parts.push(hostP);
+    root.add(hostP.group);
   }
 
-  // Slice REAL anatomical GlenoidLabrum horizontally at equator so 3–6 o'clock (inferior) vs 11–3 o'clock (superior) animate independently!
-  if (labrum && labrum.boundingBox) {
-    const lb = labrum.boundingBox;
-    const midY = (lb.min.y + lb.max.y) * 0.5;
-    const cutEq = sliceGeometryByPlane(labrum, new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, midY, 0));
+  // 2. Conformal Pear-Shaped Hyaline Articular Cartilage seated 100% flush inside glenoid dish
+  const cartCutZone = isBankart ? 'anteroinferior' : isReverse ? 'posteroinferior' : undefined;
+  const glenoidCartGeo = buildGlenoidHyalineCartilage(S, cartCutZone);
+  const cartP = makePart('glenoid-cart', 'Glenoid Articular Cartilage', glenoidCartGeo, null, {
+    colorHex: '#bfd3de',
+    defaultColorHex: '#bfd3de',
+    explodePos: [0.55, 0, 0],
+    anatomicalGroup: 'glenoid',
+  });
+  parts.push(cartP);
+  root.add(cartP.group);
 
-    const isSupPath = typeId === 'SLAP' || typeId === 'Buford';
-    const isInfPath = typeId === 'Bankart' || typeId === 'Perthes' || typeId === 'ALPSA' || typeId === 'GLAD' || typeId === 'Reverse';
-
-    const supP = makePart(
-      'labrum-sup',
-      typeId === 'SLAP' ? 'SLAP II Superior Labrum' : typeId === 'Buford' ? 'Absent AS Labrum (Buford)' : 'Superior Labrum (11–3)',
-      cutEq.positiveCortical,
-      cutEq.positiveCap,
+  // Intact anterior/posterior scapular periosteal sleeve (textbook differentiator for Perthes, ALPSA & POLPSA!)
+  if (isPerthes || isAlpsa || isPolpsa) {
+    const sleeveGeo = isPolpsa ? buildPosteriorPeriostealSleeve(S) : buildPeriostealSleeve(isAlpsa, S);
+    const sleeveP = makePart(
+      'periosteal-sleeve',
+      isPolpsa
+        ? 'Intact Posterior Periosteal Sleeve (POLPSA)'
+        : isAlpsa
+          ? 'Intact Medialized Periosteal Sleeve'
+          : 'Intact Stripped Periosteum',
+      sleeveGeo,
+      null,
       {
-        colorHex: typeId === 'SLAP' ? '#e05263' : typeId === 'Buford' ? '#38bdf8' : '#e4c37a',
-        defaultColorHex: typeId === 'SLAP' ? '#e05263' : typeId === 'Buford' ? '#38bdf8' : '#e4c37a',
-        displacedPos: typeId === 'SLAP' ? [0.06, 0.16, 0.04] : [0, 0, 0],
-        displacedScale: typeId === 'Buford' ? [0.55, 0.7, 0.55] : [1, 1, 1],
-        explodePos: [-0.12, 0.42, 0.12],
-        isPathologyAccent: isSupPath,
+        colorHex: '#d89a9e',
+        defaultColorHex: '#d89a9e',
+        explodePos: isPolpsa ? [0.35, -0.05, -0.15] : [0.35, -0.05, 0.15],
+        anatomicalGroup: 'glenoid',
       }
     );
+    parts.push(sleeveP);
+    root.add(sleeveP.group);
+  }
 
-    const infDisp: [number, number, number] =
-      typeId === 'Bankart'
-        ? [0.16, -0.14, 0.2]
-        : typeId === 'ALPSA'
-          ? [-0.28, -0.22, 0.06]
-          : typeId === 'Perthes'
-            ? [0.08, -0.06, 0.12]
-            : typeId === 'Reverse'
-              ? [0.1, -0.08, -0.22]
-              : [0, 0, 0];
+  // For GLAD: carve & lift out a crisp focal anterior chondral flap right off the glenoid face!
+  if (isGlad) {
+    const gladFlap = buildFlushLabrumArc(3.2, 5.4, S, 1.08);
+    const gladP = makePart('glad-flap', 'GLAD Chondral-Labral Flap', gladFlap, null, {
+      colorHex: '#c9505b',
+      defaultColorHex: '#c9505b',
+      displacedPos: [-0.46, -0.14, 0.34],
+      displacedRot: [0.14, -0.32, 0.18],
+      explodePos: [-0.65, -0.22, 0.45],
+      isPathologyAccent: true,
+      isCutoutFragment: true,
+      pinSublabel: 'Chondral flap lift-out',
+      anatomicalGroup: 'glenoid',
+    });
+    parts.push(gladP);
+    root.add(gladP.group);
+  }
 
-    const infLabel =
-      typeId === 'Bankart'
-        ? 'Bankart Tear (3–6 o’clock)'
-        : typeId === 'ALPSA'
+  // 3. Flush Triangular-Cross-Section 12-Hour Fibrocartilaginous Labral Clock (100% flush on rim!)
+  // Split cleanly into intact background arc + active lesion arc so ONLY the torn segment lifts out!
+  if (isBankart || isPerthes || isAlpsa || isGlad) {
+    const intactArc = buildFlushLabrumArc(6.0, 15.0, S); // 6 o'clock clockwise around posterior & superior to 3 o'clock
+    const intactP = makePart('labrum-intact', 'Intact Glenoid Labrum (6–3)', intactArc, null, {
+      colorHex: '#dfd3be',
+      defaultColorHex: '#dfd3be',
+      explodePos: [0.46, 0, 0],
+      anatomicalGroup: 'glenoid',
+    });
+    parts.push(intactP);
+    root.add(intactP.group);
+
+    if (!isGlad) {
+      const tornArc = buildFlushLabrumArc(3.0, 6.0, S, 1.06);
+      const disp: [number, number, number] = isBankart
+        ? [-0.44, -0.24, 0.48]
+        : isAlpsa
+          ? [0.42, -0.34, 0.18]
+          : [-0.26, -0.08, 0.24]; // Perthes hinges laterally open on ABER
+      const rot: [number, number, number] = isBankart
+        ? [0.16, -0.24, 0.14]
+        : isAlpsa
+          ? [0.22, 0.48, -0.36]
+          : [0.06, -0.28, 0.12];
+      const lbl = isBankart
+        ? 'Bankart Labrum (3–6 o’clock)'
+        : isAlpsa
           ? 'Medialized ALPSA Sleeve'
-          : typeId === 'Perthes'
-            ? 'Perthes (Intact Periosteum)'
-            : typeId === 'GLAD'
-              ? 'GLAD Labral Flap'
-              : typeId === 'Reverse'
-                ? 'Reverse Bankart (6–9)'
-                : 'Inferior Labrum (3–9)';
+          : 'Perthes Labrum (Intact Periosteum)';
 
-    const infP = makePart('labrum-inf', infLabel, cutEq.negativeCortical, cutEq.negativeCap, {
-      colorHex: isInfPath ? '#e05263' : '#e4c37a',
-      defaultColorHex: isInfPath ? '#e05263' : '#e4c37a',
-      displacedPos: infDisp,
-      displacedRot: typeId === 'ALPSA' ? [0.18, -0.35, 0.22] : [0, 0, 0],
-      explodePos: [0.15, -0.38, 0.28],
-      isPathologyAccent: isInfPath,
+      const tornP = makePart('labrum-lesion', lbl, tornArc, null, {
+        colorHex: '#c84c57',
+        defaultColorHex: '#c84c57',
+        displacedPos: disp,
+        displacedRot: rot,
+        explodePos: [disp[0] * 1.35, disp[1] * 1.35, disp[2] * 1.35],
+        isPathologyAccent: true,
+        isCutoutFragment: true,
+        pinSublabel: isBankart ? 'Detached 3–6' : isAlpsa ? 'Medialized on neck' : 'Peels open on ABER',
+        anatomicalGroup: 'glenoid',
+      });
+      parts.push(tornP);
+      root.add(tornP.group);
+    }
+  } else if (isSlap || isSlapIV) {
+    const intactArc = buildFlushLabrumArc(1.2, 10.8, S);
+    const tornArc = buildFlushLabrumArc(10.8, 13.2, S, 1.08);
+
+    const intactP = makePart('labrum-intact', 'Intact Labrum (1–11)', intactArc, null, {
+      colorHex: '#dfd3be',
+      defaultColorHex: '#dfd3be',
+      explodePos: [0.46, 0, 0],
+      anatomicalGroup: 'glenoid',
     });
-    parts.push(supP, infP);
-    root.add(supP.group, infP.group);
+    const tornP = makePart(
+      'labrum-slap',
+      isSlapIV ? 'SLAP IV Bucket-Handle Labrum (11–1)' : 'SLAP II Superior Labrum (11–1)',
+      tornArc,
+      null,
+      {
+        colorHex: '#c84c57',
+        defaultColorHex: '#c84c57',
+        displacedPos: isSlapIV ? [-0.34, 0.36, 0.12] : [-0.28, 0.44, 0.08],
+        displacedRot: isSlapIV ? [0.18, 0.12, 0.42] : [0, 0, 0.24],
+        explodePos: [-0.36, 0.62, 0.12],
+        isPathologyAccent: true,
+        isCutoutFragment: true,
+        pinSublabel: isSlapIV ? 'Bucket-handle + biceps split' : 'Lifts laterally (Oreo Cookie)',
+        anatomicalGroup: 'glenoid',
+      }
+    );
+    parts.push(intactP, tornP);
+    root.add(intactP.group, tornP.group);
+
+    if (isSlapIV) {
+      const { anteriorLeaflet, posteriorLeaflet } = buildSplitBicepsLeaflets(S);
+      const antP = makePart('biceps-split-ant', 'Split Biceps Tendon (Anterior Leaflet)', anteriorLeaflet, null, {
+        colorHex: '#e4c37a',
+        defaultColorHex: '#e4c37a',
+        displacedPos: [-0.26, 0.46, 0.24],
+        displacedRot: [0.14, 0, 0.22],
+        explodePos: [-0.42, 0.72, 0.32],
+        isCutoutFragment: true,
+        anatomicalGroup: 'glenoid',
+      });
+      const postP = makePart('biceps-split-post', 'Split Biceps Tendon (Posterior Leaflet)', posteriorLeaflet, null, {
+        colorHex: '#d87e6c',
+        defaultColorHex: '#d87e6c',
+        displacedPos: [-0.22, 0.32, -0.14],
+        displacedRot: [-0.14, 0, 0.16],
+        explodePos: [-0.36, 0.54, -0.18],
+        isCutoutFragment: true,
+        anatomicalGroup: 'glenoid',
+      });
+      parts.push(antP, postP);
+      root.add(antP.group, postP.group);
+    } else {
+      const bicGeo = buildBicepsAnchor(S);
+      const bicP = makePart('biceps-anchor', 'Long Head Biceps Anchor', bicGeo, null, {
+        colorHex: '#e4c37a',
+        defaultColorHex: '#e4c37a',
+        displacedPos: [-0.28, 0.44, 0.08],
+        displacedRot: [0, 0, 0.24],
+        explodePos: [-0.4, 0.65, 0.16],
+        isCutoutFragment: true,
+        anatomicalGroup: 'glenoid',
+      });
+      parts.push(bicP);
+      root.add(bicP.group);
+    }
+  } else if (isReverse || isKim || isPolpsa) {
+    const intactArc = buildFlushLabrumArc(9.0, 18.0, S);
+    const tornArc = buildFlushLabrumArc(6.0, 9.0, S, isKim ? 0.96 : 1.06);
+    const intactP = makePart('labrum-intact', 'Intact Anterior & Superior Labrum', intactArc, null, {
+      colorHex: '#dfd3be',
+      defaultColorHex: '#dfd3be',
+      explodePos: [0.46, 0, 0],
+      anatomicalGroup: 'glenoid',
+    });
+    const disp: [number, number, number] = isReverse
+      ? [-0.42, -0.2, -0.48]
+      : isPolpsa
+        ? [0.40, -0.32, -0.18]
+        : [-0.16, -0.06, -0.20]; // Kim: concealed deep base separation while superficial edge hinges slightly
+    const rot: [number, number, number] = isReverse
+      ? [-0.16, 0.26, 0.14]
+      : isPolpsa
+        ? [-0.20, -0.46, -0.34]
+        : [-0.08, 0.18, 0.06];
+    const lbl = isReverse
+      ? 'Reverse Bankart (6–9 o’clock)'
+      : isPolpsa
+        ? 'Medialized POLPSA Sleeve (6–9)'
+        : 'Kim Concealed Posterior Tear (6–9)';
+    const tornP = makePart('labrum-rev', lbl, tornArc, null, {
+      colorHex: '#c84c57',
+      defaultColorHex: '#c84c57',
+      displacedPos: disp,
+      displacedRot: rot,
+      explodePos: [disp[0] * 1.4, disp[1] * 1.4, disp[2] * 1.4],
+      isPathologyAccent: true,
+      isCutoutFragment: true,
+      pinSublabel: isReverse ? 'Posterior avulsion' : isPolpsa ? 'Medialized posterior sleeve' : 'Concealed deep cleft + chondral crack',
+      anatomicalGroup: 'glenoid',
+    });
+    parts.push(intactP, tornP);
+    root.add(intactP.group, tornP.group);
+  } else if (isBuford) {
+    // Buford: congenitally absent 1–3 o'clock anterosuperior labrum + thick cord-like MGHL!
+    const intactArc = buildFlushLabrumArc(3.0, 13.0, S);
+    const mghlGeo = buildCordMghl(S);
+    const intactP = makePart('labrum-intact', 'Normal Labrum (3–1 · Absent 1–3)', intactArc, null, {
+      colorHex: '#dfd3be',
+      defaultColorHex: '#dfd3be',
+      explodePos: [0.46, 0, 0],
+      anatomicalGroup: 'glenoid',
+    });
+    const mghlP = makePart('mghl-buford', 'Cord-Like MGHL (Buford Variant)', mghlGeo, null, {
+      colorHex: '#5ca4d6',
+      defaultColorHex: '#5ca4d6',
+      displacedPos: [-0.18, 0, 0.18],
+      displacedScale: [1.18, 1.04, 1.18],
+      explodePos: [-0.36, 0.12, 0.36],
+      isPathologyAccent: true,
+      isCutoutFragment: true,
+      pinSublabel: 'Normal variant — do not repair',
+      anatomicalGroup: 'glenoid',
+    });
+    parts.push(intactP, mghlP);
+    root.add(intactP.group, mghlP.group);
+  } else {
+    // Full circumferential flush normal labrum (Normal, HAGL, Hill-Sachs)
+    const fullLabrum = buildFlushLabrumArc(0, 12, S);
+    const labP = makePart('labrum-full', 'Circumferential Glenoid Labrum', fullLabrum, null, {
+      colorHex: '#dfd3be',
+      defaultColorHex: '#dfd3be',
+      explodePos: [0.46, 0, 0],
+      anatomicalGroup: 'glenoid',
+    });
+    parts.push(labP);
+    root.add(labP.group);
   }
 
-  if (ighl) {
-    const isHagl = typeId === 'HAGL';
-    const p = makePart('ighl', isHagl ? 'HAGL "J-Sign" (Avulsed IGHL)' : 'IGHL Axillary Pouch', ighl, null, {
-      colorHex: isHagl ? '#e05263' : '#52a384',
-      defaultColorHex: isHagl ? '#e05263' : '#52a384',
-      displacedPos: isHagl ? [-0.14, -0.26, 0.08] : [0, 0, 0],
-      displacedRot: isHagl ? [0, 0, 0.36] : [0, 0, 0],
-      explodePos: [0, -0.52, 0.28],
-      isPathologyAccent: isHagl,
+  // 4. Sculpted Watertight Proximal Humeral Head & Surgical Neck (with real Hill-Sachs Cut-Out Wedge!)
+  const baseHumerus = buildSculptedProximalHumerus(S);
+
+  if (isHillSachs) {
+    const carved = carveSculptedHillSachs(baseHumerus, S);
+    baseHumerus.dispose();
+
+    const humHostP = makePart('humerus-host', 'Humeral Head (Hill-Sachs Crater)', carved.hostCortical, carved.hostImpactionBed, {
+      colorHex: '#ede5d6',
+      defaultColorHex: '#ede5d6',
+      explodePos: [-0.72, 0, 0],
+      anatomicalGroup: 'humerus',
     });
-    parts.push(p);
-    root.add(p.group);
+    const humWedgeP = makePart('hillsachs-wedge', 'Impacted Posterolateral Wedge', carved.wedgeCortical, carved.wedgeBed, {
+      colorHex: '#d48c78',
+      defaultColorHex: '#ede5d6',
+      displacedPos: [-0.34, 0.42, -0.62],
+      displacedRot: [0.22, -0.28, 0.14],
+      explodePos: [-0.68, 0.62, -0.92],
+      pinSublabel: 'Hill-Sachs cut-out',
+      isCutoutFragment: true,
+      anatomicalGroup: 'humerus',
+    });
+    parts.push(humHostP, humWedgeP);
+    root.add(humHostP.group, humWedgeP.group);
+  } else {
+    if (isHaglFamily) {
+      // Shade medial humeral neck avulsion footprint directly onto the humeral bone!
+      shadeBonePathologyZone(baseHumerus, new THREE.Vector3(-1.02 * S, -0.46 * S, 0.04 * S), 0.52 * S, '#c8424f', 0.86);
+    }
+    const isSolid = isHaglFamily || typeId === 'Normal' || isPerthes;
+    const humP = makePart('humerus', 'Proximal Humeral Head', baseHumerus, null, {
+      colorHex: isSolid ? '#ede5d6' : '#224278',
+      defaultColorHex: isSolid ? '#ede5d6' : '#224278',
+      isNeighbor: !isSolid,
+      displacedPos: isPerthes ? [-0.18, 0.22, 0.04] : [0, 0, 0],
+      displacedRot: isPerthes ? [0, 0, 0.34] : [0, 0, 0],
+      explodePos: [-0.88, 0, 0],
+      anatomicalGroup: 'humerus',
+    });
+    parts.push(humP);
+    root.add(humP.group);
+
+    if (isSolid) {
+      const humCartGeo = buildHumeralHeadCartilageCap(S);
+      const humCartP = makePart('humerus-cart', 'Humeral Articular Cartilage', humCartGeo, null, {
+        colorHex: '#c8dbe4',
+        defaultColorHex: '#c8dbe4',
+        displacedPos: isPerthes ? [-0.18, 0.22, 0.04] : [0, 0, 0],
+        displacedRot: isPerthes ? [0, 0, 0.34] : [0, 0, 0],
+        explodePos: [-0.88, 0, 0],
+        anatomicalGroup: 'humerus',
+      });
+      parts.push(humCartP);
+      root.add(humCartP.group);
+    }
   }
 
-  if (mghl) {
-    const isBuford = typeId === 'Buford';
-    const p = makePart('mghl', isBuford ? 'Cord-like MGHL (Buford)' : 'MGHL / SGHL', mghl, null, {
-      colorHex: isBuford ? '#38bdf8' : '#8da9c4',
-      defaultColorHex: isBuford ? '#38bdf8' : '#8da9c4',
-      displacedScale: isBuford ? [1.45, 1.15, 1.45] : [1, 1, 1],
-      explodePos: [0.18, 0.25, 0.48],
-      isPathologyAccent: isBuford,
-    });
-    parts.push(p);
-    root.add(p.group);
+  // 5. Continuous Anatomical U-Shaped Axillary Pouch (IGHL) — ONLY shown cleanly in Together/HAGL/BHAGL/Normal!
+  if (isHaglFamily || typeId === 'Normal') {
+    const ighlGeo = buildAnatomicalIghlPouch(isHaglFamily, S);
+    const ighlP = makePart(
+      'ighl-pouch',
+      isBhagl
+        ? 'Avulsed IGHL + Humeral Bone Fleck (BHAGL)'
+        : isHagl
+          ? 'Avulsed IGHL ("J-Sign")'
+          : 'U-Shaped Axillary Pouch (IGHL)',
+      ighlGeo,
+      null,
+      {
+        colorHex: isHaglFamily ? '#c84c57' : '#8cb3a6',
+        defaultColorHex: isHaglFamily ? '#c84c57' : '#8cb3a6',
+        displacedPos: isHaglFamily ? [0.06, -0.22, 0.04] : [0, 0, 0],
+        displacedRot: isHaglFamily ? [0, 0, 0.28] : [0, 0, 0],
+        explodePos: [0, -0.45, 0.14],
+        isPathologyAccent: isHaglFamily,
+        isCutoutFragment: isHaglFamily,
+        pinSublabel: isBhagl ? 'J-sign + BHAGL fleck' : isHagl ? 'Droops into J-sign' : undefined,
+        anatomicalGroup: 'glenoid',
+      }
+    );
+    parts.push(ighlP);
+    root.add(ighlP.group);
+
+    if (isBhagl) {
+      const fleckGeo = buildBhaglBoneFleck(S);
+      const fleckP = makePart('bhagl-fleck', 'Medial Humeral Cortical Bone Fleck', fleckGeo, null, {
+        colorHex: '#ede5d6',
+        defaultColorHex: '#ede5d6',
+        displacedPos: [0.06, -0.22, 0.04],
+        displacedRot: [0, 0, 0.28],
+        explodePos: [-0.25, -0.55, 0.18],
+        isCutoutFragment: true,
+        pinSublabel: 'Avulsed BHAGL fleck',
+        anatomicalGroup: 'humerus',
+      });
+      parts.push(fleckP);
+      root.add(fleckP.group);
+    }
   }
 
-  if (biceps) {
-    const p = makePart('biceps', 'Long Head Biceps Anchor', biceps, null, {
-      colorHex: typeId === 'SLAP' ? '#f0a85a' : '#d6cfc2',
-      defaultColorHex: typeId === 'SLAP' ? '#f0a85a' : '#d6cfc2',
-      explodePos: [0.25, 0.45, 0.2],
-    });
-    parts.push(p);
-    root.add(p.group);
-  }
-
-  return finalizeScene(root, parts);
+  return finalizeScene(root, parts, 26.0);
 }
 
 /* ============================================================================
- * 4. REAL 66-STRUCTURE ANATOMICAL 3D HUMAN BRAIN (ZERO SPHERES! REAL GYRI!)
+ * 4. REAL 65-STRUCTURE ANATOMICAL 3D HUMAN BRAIN WITH OPEN-INTERIOR DISSECTION,
+ *    AXIAL/CORONAL SURGICAL CUTAWAYS & TRUE 3D FOCAL INTERIOR LESIONS
  * ============================================================================ */
 async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<BuiltStudioScene> {
   const root = new THREE.Group();
   const parts: Studio3DPart[] = [];
   const glb = await loadCachedGlb('/models/brain-anatomical.glb');
 
-  // Normalize orientation: brain-anatomical.glb is Z-up, rotate -90 deg around X to stand upright (Y-up, frontal facing +Z)
+  // Normalize orientation: brain-anatomical.glb is Z-up -> rotate -90 deg X so upright (Y-up, frontal +Z)
   const rotMat = new THREE.Matrix4().makeRotationX(-Math.PI / 2);
   glb.updateMatrixWorld(true);
   const fullBox = new THREE.Box3();
@@ -844,13 +1101,19 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
   const maxDim = Math.max(bSize.x, bSize.y, bSize.z, 0.01);
   const scale = 2.6 / maxDim;
 
-  const isGlassMode =
-    studio === 'neuro-leukodystrophy' ||
-    studio === 'neuro-hiv-cns' ||
-    typeId === 'Alzheimer' ||
-    typeId === 'NPH' ||
-    typeId === 'PSP' ||
-    typeId === 'MSA';
+  // Collect exact normalized landmark bounding boxes for millimeter-accurate 3D interior lesion placement
+  const lmBoxes: Record<string, THREE.Box3> = {};
+  const addLmBox = (key: string, box: THREE.Box3) => {
+    if (!lmBoxes[key]) lmBoxes[key] = box.clone();
+    else lmBoxes[key].union(box);
+  };
+
+  interface ExtractedMesh {
+    name: string;
+    geo: THREE.BufferGeometry;
+    pCenter: THREE.Vector3;
+  }
+  const extracted: ExtractedMesh[] = [];
 
   glb.traverse((obj) => {
     if (!(obj as THREE.Mesh).isMesh) return;
@@ -867,21 +1130,52 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
     g.computeBoundingBox();
 
     const pCenter = new THREE.Vector3();
-    g.boundingBox?.getCenter(pCenter);
-    // Wide anatomical hemisphere/lobe separation on Explode so inner hippocampi & ventricles open completely!
-    const isOuterCortical =
-      !name.includes('hippocamp') &&
-      !name.includes('ventricle') &&
-      !name.includes('thalamus') &&
-      !name.includes('midbrain') &&
-      !name.includes('pons') &&
-      !name.includes('medulla');
-    const explodeMag = isOuterCortical ? 1.55 : 0.32;
-    const explodeDir = pCenter.clone().normalize().multiplyScalar(explodeMag);
-    if (isOuterCortical) {
-      explodeDir.x += pCenter.x >= 0 ? 0.65 : -0.65;
+    if (g.boundingBox) {
+      g.boundingBox.getCenter(pCenter);
+      if (name.includes('thalamus')) addLmBox('thalamus', g.boundingBox);
+      if (name.includes('lateral-ventricle') || name === 'third-ventricle') addLmBox('vent', g.boundingBox);
+      if (name.includes('midbrain')) addLmBox('midbrain', g.boundingBox);
+      if (name.includes('pons')) addLmBox('pons', g.boundingBox);
+      if (name.includes('cerebellum')) addLmBox('cerebellum', g.boundingBox);
+      if (name.includes('hypothalamus')) addLmBox('hypothalamus', g.boundingBox);
+      if (name.includes('cingulate')) addLmBox('cingulate', g.boundingBox);
+      if (name.includes('right') && name.includes('frontal')) addLmBox('frontalRight', g.boundingBox);
+      if (name.includes('left') && name.includes('frontal')) addLmBox('frontalLeft', g.boundingBox);
+      if (name === 'right-occipital-lobe') addLmBox('occipitalRight', g.boundingBox);
+      if (name === 'left-occipital-lobe') addLmBox('occipitalLeft', g.boundingBox);
+      if (name.includes('right') && (name.includes('parietal') || name.includes('angular'))) {
+        addLmBox('parietalRight', g.boundingBox);
+      }
     }
+    extracted.push({ name, geo: g, pCenter });
+  });
 
+  const centerOf = (key: string, fallback: [number, number, number]) => {
+    const b = lmBoxes[key];
+    if (!b || b.isEmpty()) return new THREE.Vector3(...fallback);
+    const out = new THREE.Vector3();
+    b.getCenter(out);
+    return out;
+  };
+
+  const landmarks: BrainLandmarks = {
+    center: new THREE.Vector3(0, 0, 0),
+    size: bSize.clone().multiplyScalar(scale),
+    thalamusCenter: centerOf('thalamus', [0, 0.04, 0]),
+    ventCenter: centerOf('vent', [0, 0.22, 0.02]),
+    midbrainCenter: centerOf('midbrain', [0, -0.22, -0.02]),
+    ponsCenter: centerOf('pons', [0, -0.44, 0.02]),
+    cerebellumCenter: centerOf('cerebellum', [0, -0.52, -0.46]),
+    frontalRight: centerOf('frontalRight', [0.42, 0.26, 0.64]),
+    frontalLeft: centerOf('frontalLeft', [-0.42, 0.26, 0.64]),
+    occipitalRight: centerOf('occipitalRight', [0.38, -0.04, -0.82]),
+    occipitalLeft: centerOf('occipitalLeft', [-0.38, -0.04, -0.82]),
+    parietalRight: centerOf('parietalRight', [0.54, 0.48, -0.34]),
+    cingulateCenter: centerOf('cingulate', [0, 0.34, 0.08]),
+    hypothalamusCenter: centerOf('hypothalamus', [0, -0.14, 0.14]),
+  };
+
+  for (const { name, geo: g, pCenter } of extracted) {
     const isHipp = name.includes('hippocamp') || name.includes('parahippocamp');
     const isVent = name.includes('ventricle');
     const isFrontal = name.includes('frontal');
@@ -890,173 +1184,199 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
     const isOccipital = name.includes('occipital');
     const isMidbrain = name.includes('midbrain') || name.includes('colliculus');
     const isPons = name.includes('pons');
+    const isMedulla = name.includes('medulla');
     const isCerebellum = name.includes('cerebellum');
-    const isWhiteMatter = name.includes('white-matter') || name.includes('internal-capsule');
-    const isThalamus = name.includes('thalamus') || name.includes('insula') || name.includes('cingulate');
-    const isRight = name.includes('right');
+    const isWhiteMatter = name.includes('white-matter');
+    const isInternalCap = name.includes('internal-capsule');
+    const isThalamus = name.includes('thalamus');
+    const isDeepMidline =
+      isHipp ||
+      isVent ||
+      isThalamus ||
+      isInternalCap ||
+      isMidbrain ||
+      isPons ||
+      isMedulla ||
+      isCerebellum ||
+      name.includes('hypothalamus') ||
+      name.includes('pituitary') ||
+      name.includes('pineal') ||
+      name.includes('habenula') ||
+      name.includes('choroid');
 
-    let colorHex = '#cfc7ba';
-    let defaultHex = '#cfc7ba';
+    const isRightSide = name.includes('right') || (!name.includes('left') && pCenter.x > 0.03);
+    const brainLayer: 'right-shell' | 'left-shell' | 'deep-core' = isDeepMidline
+      ? 'deep-core'
+      : isRightSide
+        ? 'right-shell'
+        : 'left-shell';
+
+    // Wide anatomical hemisphere/lobe separation on Explode
+    const explodeMag = brainLayer === 'deep-core' ? 0.25 : 1.55;
+    const explodeDir = pCenter.clone().normalize().multiplyScalar(explodeMag);
+    if (brainLayer !== 'deep-core') {
+      explodeDir.x += brainLayer === 'right-shell' ? 0.72 : -0.72;
+    }
+
+    // Museum-grade realistic anatomical base colors per structure!
+    let colorHex = isWhiteMatter ? '#e3dbd0' : '#cfc5b8';
+    let defaultHex = colorHex;
+    let dispPos: [number, number, number] = [0, 0, 0];
+    let dispRot: [number, number, number] = [0, 0, 0];
     let dispScale: [number, number, number] = [1, 1, 1];
+    let opacity: number | undefined;
     let isAccent = false;
-    let isGlass = isGlassMode && !isHipp && !isVent && !isMidbrain && !isPons && !isWhiteMatter && !isThalamus;
+    let isCutout = false;
     let pinLabel = name.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
     let pinSub: string | undefined;
 
+    if (isVent) {
+      colorHex = '#5ea8d6';
+      defaultHex = '#5ea8d6';
+      opacity = 0.56;
+    } else if (isHipp) {
+      colorHex = '#cfa686';
+      defaultHex = '#cfa686';
+    } else if (isThalamus) {
+      colorHex = '#b8a997';
+      defaultHex = '#b8a997';
+    } else if (isInternalCap) {
+      colorHex = '#d9d0c2';
+      defaultHex = '#d9d0c2';
+    } else if (isMidbrain || isPons || isMedulla) {
+      colorHex = '#dfd5c5';
+      defaultHex = '#dfd5c5';
+    } else if (isCerebellum) {
+      colorHex = '#c8bfb2';
+      defaultHex = '#c8bfb2';
+    }
+
+    // Right hemisphere surgical shell glides open smoothly during "Open Brain" mode so you see straight inside!
+    if (brainLayer === 'right-shell') {
+      dispPos = [1.55, 0.08, -0.04];
+      dispRot = [0, -0.22, -0.14];
+      isCutout = true;
+    }
+
+    // Pathology-specific anatomical changes on real brain structures
     if (studio === 'neuro-dementia') {
       if (typeId === 'Alzheimer') {
         if (isHipp) {
-          colorHex = '#e05263';
-          defaultHex = '#e05263';
-          dispScale = [0.62, 0.65, 0.72];
+          colorHex = '#e04f60';
+          defaultHex = '#e04f60';
+          dispScale = [0.60, 0.62, 0.68];
           isAccent = true;
-          isGlass = false;
-          pinLabel = isRight ? 'Right Hippocampus' : 'Left Hippocampus';
+          pinLabel = isRightSide ? 'Right Hippocampus' : 'Left Hippocampus';
           pinSub = 'Scheltens MTA 3–4';
         } else if (isParietal) {
-          colorHex = '#e4c37a';
-          defaultHex = '#e4c37a';
-          dispScale = [0.88, 0.88, 0.9];
-          isGlass = true;
+          colorHex = '#d8b674';
+          defaultHex = '#d8b674';
+          dispScale = [0.90, 0.90, 0.92];
+        } else if (isVent) {
+          dispScale = [1.14, 1.14, 1.12];
         }
       } else if (typeId === 'FTD') {
-        if (isFrontal || (isTemporal && isRight)) {
-          colorHex = '#e05263';
-          defaultHex = '#e05263';
-          dispScale = [0.78, 0.8, 0.82];
-          isAccent = name === 'right-middle-frontal-gyrus' || name === 'right-middle-temporal-gyrus';
-          isGlass = false;
-          if (isAccent) pinSub = 'Knife-edge atrophy';
+        if (isFrontal || (isTemporal && !isRightSide)) {
+          colorHex = '#d85564';
+          defaultHex = '#d85564';
+          dispScale = [0.76, 0.78, 0.80];
+          isAccent = name === 'left-middle-frontal-gyrus' || name === 'left-middle-temporal-gyrus';
+          if (isAccent) pinSub = 'Asymmetric Knife-Edge Atrophy';
         }
       } else if (typeId === 'NPH') {
         if (isVent) {
           colorHex = '#38bdf8';
           defaultHex = '#38bdf8';
-          dispScale = [1.45, 1.42, 1.32];
+          opacity = undefined; // Crisp solid-translucent ballooned ventricles!
+          dispScale = [1.46, 1.44, 1.32];
           isAccent = name === 'right-lateral-ventricle' || name === 'third-ventricle';
-          isGlass = false;
-          if (isAccent) pinSub = 'Evans > 0.30 · DESH';
+          if (isAccent) pinSub = 'Evans > 0.30 · Callosal < 90°';
         }
       } else if (typeId === 'PSP') {
         if (isMidbrain) {
-          colorHex = '#fb923c';
-          defaultHex = '#fb923c';
-          dispScale = [0.68, 0.88, 0.64];
+          colorHex = '#e87846';
+          defaultHex = '#e87846';
+          dispScale = [0.66, 0.86, 0.58];
           isAccent = name === 'midbrain';
-          isGlass = false;
           if (isAccent) {
             pinLabel = 'Midbrain Tegmentum';
-            pinSub = 'Hummingbird Sign';
+            pinSub = 'Hummingbird Sign · MRPI > 13.5';
           }
         }
       } else if (typeId === 'MSA') {
         if (isPons || isCerebellum) {
-          colorHex = isPons ? '#fb923c' : '#e4c37a';
+          colorHex = isPons ? '#d96f4a' : '#cfa86b';
           defaultHex = colorHex;
           dispScale = [0.82, 0.84, 0.82];
           isAccent = name === 'pons' || name === 'cerebellum';
-          isGlass = false;
           if (name === 'pons') {
-            pinLabel = 'Pons';
-            pinSub = 'Hot Cross Bun';
+            pinLabel = 'Atrophied Pons';
+            pinSub = 'Hot Cross Bun Sign';
           }
         }
       } else if (typeId === 'CJD') {
-        if ((isParietal || isFrontal) && isRight) {
+        if ((isParietal || isFrontal) && !isRightSide && !name.includes('precentral') && !name.includes('postcentral')) {
           colorHex = '#e05263';
           defaultHex = '#e05263';
-          isAccent = name === 'right-superior-parietal-lobule' || name === 'right-middle-frontal-gyrus';
-          isGlass = false;
+          isAccent = name === 'left-superior-parietal-lobule' || name === 'left-middle-frontal-gyrus';
           if (isAccent) pinSub = 'DWI Cortical Ribboning';
         }
       }
-    } else if (studio === 'neuro-leukodystrophy') {
-      if (typeId === 'X-ALD' && (isOccipital || isWhiteMatter)) {
-        colorHex = isOccipital ? '#e05263' : '#f0a85a';
-        defaultHex = colorHex;
-        isAccent = name === 'right-occipital-lobe' || name === 'white-matter-of-left-cerebral-hemisphere';
-        isGlass = false;
-        if (isAccent) pinSub = 'Posterior 3-Zone Leading Edge';
-      } else if (typeId === 'MLD' && isWhiteMatter) {
-        colorHex = '#e4c37a';
-        defaultHex = '#e4c37a';
-        isAccent = name === 'white-matter-of-left-cerebral-hemisphere';
-        isGlass = false;
-        if (isAccent) pinSub = 'Tigroid · U-Fibers Spared';
-      } else if (typeId === 'Canavan' && (isWhiteMatter || isThalamus)) {
-        colorHex = '#38bdf8';
-        defaultHex = '#38bdf8';
-        isAccent = name === 'white-matter-of-right-cerebral-hemisphere' || name === 'thalamus';
-        isGlass = false;
-        if (isAccent) pinSub = 'Diffuse U-Fibers · NAA Peak';
-      } else if (typeId === 'Alexander' && isFrontal) {
-        colorHex = '#e05263';
-        defaultHex = '#e05263';
-        isAccent = name === 'right-superior-frontal-gyrus' || name === 'left-superior-frontal-gyrus';
-        isGlass = false;
-        if (isAccent) pinSub = 'Frontal + Periventricular Rim';
-      } else if (typeId === 'ADLD' && (isPons || isMidbrain || isCerebellum || isWhiteMatter)) {
-        colorHex = isPons || isMidbrain ? '#fb923c' : '#e4c37a';
-        defaultHex = colorHex;
-        isAccent = name === 'pons' || name === 'cerebellum';
-        isGlass = false;
-        if (name === 'pons') pinSub = 'Brainstem CST & MCP';
-      }
     } else if (studio === 'neuro-hiv-cns') {
-      if (typeId === 'Toxoplasmosis' && isThalamus) {
-        colorHex = '#e05263';
-        defaultHex = '#e05263';
-        isAccent = name === 'thalamus' || name === 'right-insula';
-        isGlass = false;
-        if (isAccent) pinSub = 'Eccentric Target · Low rCBV';
-      } else if (typeId === 'PCNSL' && (name.includes('cingulate') || isVent)) {
-        colorHex = '#e05263';
-        defaultHex = '#e05263';
-        isAccent = name === 'right-cingulate-gyrus' || name === 'left-lateral-ventricle';
-        isGlass = false;
-        if (isAccent) pinSub = 'Periventricular · Dark ADC · High rCBV';
-      } else if (typeId === 'PML' && isRight && (isParietal || isOccipital)) {
-        colorHex = '#fb923c';
-        defaultHex = '#fb923c';
-        isAccent = name === 'right-occipital-lobe' || name === 'right-angular-gyrus';
-        isGlass = false;
-        if (isAccent) pinSub = 'Asymmetric U-Fibers · No Mass Effect';
-      } else if (typeId === 'HIV-Enceph' && isWhiteMatter) {
+      if (typeId === 'CNS-TB' && isVent) {
         colorHex = '#38bdf8';
         defaultHex = '#38bdf8';
-        isAccent = name === 'white-matter-of-left-cerebral-hemisphere';
-        isGlass = false;
-        if (isAccent) pinSub = 'Symmetric · U-Fibers Spared';
-      } else if (typeId === 'Cryptococcus' && isThalamus) {
-        colorHex = '#38bdf8';
-        defaultHex = '#38bdf8';
-        isAccent = name === 'thalamus' || name === 'thalamus-1';
-        isGlass = false;
-        if (isAccent) pinSub = 'Virchow-Robin Soap-Bubble';
-      } else if (typeId === 'CNS-TB' && (isMidbrain || isPons || name.includes('hypothalamus'))) {
-        colorHex = '#e4c37a';
-        defaultHex = '#e4c37a';
-        isAccent = name === 'midbrain' || name === 'hypothalamus';
-        isGlass = false;
-        if (isAccent) pinSub = 'Basal Cistern Exudate';
+        dispScale = [1.26, 1.24, 1.20];
+        isAccent = name === 'third-ventricle';
+        if (isAccent) pinSub = 'Communicating Hydrocephalus';
+      } else if (typeId === 'HIV-Enceph' && isVent) {
+        dispScale = [1.18, 1.18, 1.14];
+      }
+    } else if (studio === 'neuro-leukodystrophy') {
+      if (typeId === 'ADLD' && (isPons || isMidbrain)) {
+        colorHex = '#d98952';
+        defaultHex = '#d98952';
+      } else if (typeId === 'X-ALD' && isOccipital && !isRightSide) {
+        colorHex = '#d6998c';
+        defaultHex = '#d6998c';
       }
     }
 
     const part = makePart(name, pinLabel, g, null, {
       colorHex,
       defaultColorHex: defaultHex,
-      isGlassCortex: isGlass,
-      opacity: isGlass ? 0.16 : undefined,
+      opacity,
+      displacedPos: dispPos,
+      displacedRot: dispRot,
       displacedScale: dispScale,
       explodePos: [explodeDir.x, explodeDir.y, explodeDir.z],
       isPathologyAccent: isAccent,
+      isCutoutFragment: isCutout,
+      brainLayer,
       pinSublabel: pinSub,
     });
     parts.push(part);
     root.add(part.group);
-  });
+  }
 
-  return finalizeScene(root, parts);
+  // Add true sculpted 3D focal interior neuropathology meshes anchored to real GLB landmarks!
+  const lesions = buildBrainInteriorLesions(studio, typeId, landmarks);
+  for (const l of lesions) {
+    const part = makePart(l.id, l.label, l.geometry, null, {
+      colorHex: l.colorHex,
+      defaultColorHex: l.colorHex,
+      opacity: l.opacity,
+      displacedScale: l.displacedScale ?? [1.05, 1.05, 1.05],
+      explodePos: [0, 0.12, 0],
+      isPathologyAccent: l.isAccent ?? true,
+      brainLayer: 'lesion',
+      pinSublabel: l.pinSublabel,
+    });
+    parts.push(part);
+    root.add(part.group);
+  }
+
+  return finalizeScene(root, parts, 53.0);
 }
 
 function disposeGroup(group: THREE.Group) {
@@ -1070,14 +1390,37 @@ function disposeGroup(group: THREE.Group) {
   });
 }
 
-function finalizeScene(root: THREE.Group, parts: Studio3DPart[]): BuiltStudioScene {
+function finalizeScene(
+  root: THREE.Group,
+  parts: Studio3DPart[],
+  mmPerUnit = 38.0
+): BuiltStudioScene {
   root.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(root);
   const sphere = new THREE.Sphere();
   box.getBoundingSphere(sphere);
   const boundingRadius = Math.max(sphere.radius, 1.2);
   const center = sphere.center.clone();
-  return { root, parts, boundingRadius, center, dispose: () => disposeGroup(root) };
+
+  let shadowDispose: (() => void) | null = null;
+  if (typeof document !== 'undefined') {
+    const shadow = createDarkroomContactShadow(boundingRadius);
+    shadow.mesh.position.set(center.x, box.min.y - 0.14, center.z);
+    root.add(shadow.mesh);
+    shadowDispose = shadow.dispose;
+  }
+
+  return {
+    root,
+    parts,
+    boundingRadius,
+    center,
+    mmPerUnit,
+    dispose: () => {
+      shadowDispose?.();
+      disposeGroup(root);
+    },
+  };
 }
 
 export async function buildStudio3DScene(
@@ -1090,7 +1433,7 @@ export async function buildStudio3DScene(
   return buildRealBrainScene(studio, typeId);
 }
 
-/** Apply visual mode (X-Ray shader vs Color-coded vs Museum Ivory) and peeled state to all parts in real time. */
+/** Apply visual mode (X-Ray shader vs Color-coded vs Museum Ivory), anatomical isolation, brain interior dissection, and peeled state to all parts in real time. */
 export function applyStudioMaterialState(
   parts: Studio3DPart[],
   opts: {
@@ -1099,17 +1442,39 @@ export function applyStudioMaterialState(
     showNeighbors: boolean;
     peeledIds?: ReadonlySet<string>;
     hoveredId?: string | null;
+    anatomicalFocus?: 'together' | 'glenoid' | 'humerus';
+    brainViewMode?: BrainInteriorMode;
   }
 ) {
+  const focus = opts.anatomicalFocus ?? 'together';
+  const brainMode = opts.brainViewMode;
+
   for (const part of parts) {
     const isPeeled = opts.peeledIds?.has(part.id) ?? false;
-    if (part.isNeighbor) {
+    const hiddenByFocus =
+      focus !== 'together' && part.anatomicalGroup !== undefined && part.anatomicalGroup !== focus;
+    if (hiddenByFocus) {
+      part.group.visible = false;
+    } else if (brainMode === 'open' && part.brainLayer === 'right-shell') {
+      // True mid-sagittal hemisection: remove right hemisphere cleanly so midline brainstem,
+      // corpus callosum, ventricles, hippocampi & basal cisterns are 100% unobstructed!
+      part.group.visible = false;
+    } else if (part.isNeighbor) {
       part.group.visible = opts.showNeighbors && !isPeeled;
     } else {
       part.group.visible = !isPeeled;
     }
 
     const isHovered = opts.hoveredId === part.id && !isPeeled;
+    const isBrainShell = part.brainLayer === 'right-shell' || part.brainLayer === 'left-shell';
+    const wantGlass =
+      part.isGlassCortex ||
+      part.baseOpacity !== undefined ||
+      (isBrainShell && brainMode === 'glass');
+    const targetGlassOpacity =
+      isBrainShell && brainMode === 'glass'
+        ? 0.085
+        : (part.baseOpacity ?? 0.22);
 
     for (const m of part.corticalMeshes) {
       const oldMat = m.material as THREE.Material;
@@ -1118,31 +1483,58 @@ export function applyStudioMaterialState(
       if (opts.xray) {
         if (kind !== 'xray') {
           m.material = createComputedRadiographMaterial({
-            isNeighbor: part.isNeighbor || part.isGlassCortex,
+            isNeighbor: part.isNeighbor || wantGlass,
             tint: part.isPathologyAccent ? part.colorHex : undefined,
           });
           oldMat.dispose();
         }
+      } else if (wantGlass) {
+        if (kind !== 'glass') {
+          const gMat = createGlassBrainMaterial(
+            isBrainShell && brainMode === 'glass' ? '#9cb4d4' : part.colorHex,
+            targetGlassOpacity
+          );
+          if (isBrainShell) gMat.side = THREE.DoubleSide;
+          m.material = gMat;
+          m.castShadow = false;
+          m.receiveShadow = false;
+          oldMat.dispose();
+        } else if (oldMat instanceof THREE.ShaderMaterial) {
+          if (oldMat.uniforms?.uOpacity) oldMat.uniforms.uOpacity.value = targetGlassOpacity;
+          if (oldMat.uniforms?.uHover) oldMat.uniforms.uHover.value = isHovered ? 1.0 : 0.0;
+        }
       } else {
-        if (kind === 'xray') {
-          m.material = part.isNeighbor
+        const hasVCol = Boolean(m.userData.hasVertexColors);
+        if (kind === 'xray' || kind === 'glass') {
+          const nextMat = part.isNeighbor
             ? createGhostedNeighborMaterial()
-            : part.isGlassCortex
-              ? createGlassBrainMaterial(part.colorHex, 0.2)
-              : createCorticalBoneMaterial(
-                  opts.colorFragments || part.isPathologyAccent ? part.colorHex : part.defaultColorHex
-                );
+            : createCorticalBoneMaterial(
+                opts.colorFragments || part.isPathologyAccent ? part.colorHex : part.defaultColorHex,
+                hasVCol && !opts.colorFragments && !part.isPathologyAccent
+              );
+          if (isBrainShell) nextMat.side = THREE.DoubleSide;
+          m.material = nextMat;
+          m.castShadow = !part.isNeighbor;
+          m.receiveShadow = !part.isNeighbor;
           oldMat.dispose();
         } else if (
           (oldMat instanceof THREE.MeshStandardMaterial || oldMat instanceof THREE.MeshPhysicalMaterial) &&
-          !part.isNeighbor &&
-          !part.isGlassCortex
+          !part.isNeighbor
         ) {
-          oldMat.color.set(opts.colorFragments || part.isPathologyAccent ? part.colorHex : part.defaultColorHex);
+          const useVCol = hasVCol && !opts.colorFragments && !part.isPathologyAccent;
+          if (oldMat.vertexColors !== useVCol) {
+            oldMat.vertexColors = useVCol;
+            oldMat.needsUpdate = true;
+          }
+          oldMat.color.set(
+            useVCol
+              ? '#ffffff'
+              : opts.colorFragments || part.isPathologyAccent
+                ? part.colorHex
+                : part.defaultColorHex
+          );
           oldMat.emissive.set(isHovered ? '#3b2b10' : '#000000');
           oldMat.emissiveIntensity = isHovered ? 0.45 : 0;
-        } else if (kind === 'glass' && oldMat instanceof THREE.ShaderMaterial && oldMat.uniforms?.uHover) {
-          oldMat.uniforms.uHover.value = isHovered ? 1.0 : 0.0;
         }
       }
     }
