@@ -49,20 +49,51 @@ const ALL_MODALITIES: ModalityTag[] = ['MRI', 'CT', 'CTA', 'HRCT', 'X-Ray', 'Ult
 const STUDIO_SHORT_CATEGORY: Record<StudioKind, string> = {
   schatzker: 'PROXIMAL TIBIA · 6 TYPES',
   'weber-ankle': 'ANKLE MORTISE · 4 TYPES',
-  'shoulder-instability': 'GLENOHUMERAL · 10 PATTERNS',
+  'shoulder-instability': 'GLENOHUMERAL · 13 PATTERNS',
+  'hip-fai': 'HIP FAI & LABRUM · 8 PATTERNS',
+  'knee-meniscus': 'MENISCUS & CRUCIATE · 8 PATTERNS',
+  'wrist-tfcc': 'CARPUS & TFCC · 7 PATTERNS',
+  'lumbar-spine': 'LUMBAR SPINE · 8 PATTERNS',
+  'pelvis-acetabulum': 'PELVIC RING & ACETABULUM · 8 PATTERNS',
+  'aortic-vascular': 'THORACIC AORTA & PE · 7 PATTERNS',
+  'renal-bosniak': 'KIDNEY & BOSNIAK · 7 PATTERNS',
+  'liver-lirads': 'COUINAUD & LI-RADS · 7 PATTERNS',
+  'headneck-spaces': 'DEEP NECK SPACES · 7 PATTERNS',
   'neuro-dementia': 'NEURODEGENERATION · 7 PATTERNS',
   'neuro-leukodystrophy': 'WHITE MATTER · 5 PATTERNS',
   'neuro-hiv-cns': 'CNS INFECTION · 6 PATTERNS',
+  'neuro-vascular': 'STROKE & HEMORRHAGE · 8 PATTERNS',
 };
 
 const STUDIO_CONCISE_SCOPE: Record<StudioKind, string> = {
   schatzker: 'Sculpted plateau depression, condylar splits, and dissociation.',
   'weber-ankle': 'Fibular fracture levels and syndesmotic mortise stability.',
   'shoulder-instability': 'Labral clock tears, HAGL, and carved Hill-Sachs defects.',
+  'hip-fai': 'Cam & Pincer impingement, labral tears, delamination, and AVN collapse.',
+  'knee-meniscus': 'Bucket-handle, posterior root avulsion, radial, ramp, and discoid tears.',
+  'wrist-tfcc': 'Palmer TFCC foveal tears, SLIL DISI, scaphoid waist AVN, and perilunate.',
+  'lumbar-spine': 'L4–L5 disc herniation, nerve root zones, pars defect, and burst TLICS.',
+  'pelvis-acetabulum': 'Young-Burgess APC I–III, LC I–II crescent, vertical shear, and posterior wall.',
+  'aortic-vascular': 'Open-window Stanford A/B dissection, IMH, PAU, and saddle PE RV strain.',
+  'renal-bosniak': 'Coronal hemisected Bosniak I–IV cysts, clear-cell RCC T3a thrombus, and AML.',
+  'liver-lirads': 'Translucent liver capsule with portal planes, HCC, cholangiocarcinoma, and TIV.',
+  'headneck-spaces': 'Open-axial PPS fat compass, Lyre sign CBT, schwannoma, RPA, and parotid.',
   'neuro-dementia': '66-structure glass cortex with hippocampal and ventricular morphs.',
   'neuro-leukodystrophy': '3D white matter gradients across X-ALD, MLD, Canavan, and ADLD.',
   'neuro-hiv-cns': 'Spatial differentiation of immunocompromised CNS lesions.',
+  'neuro-vascular': 'Circle of Willis M1 ASPECTS, watershed, EDH vs SDH sutures, SAH, ICH, and CVST.',
 };
+
+type StudioFilterId = 'all' | 'msk' | 'cardiac' | 'abdomen' | 'head-neck' | 'neuro';
+
+const STUDIO_FILTER_TABS: readonly { id: StudioFilterId; label: string }[] = [
+  { id: 'all', label: `All (${STUDIO_3D_CATALOG.length})` },
+  { id: 'msk', label: 'MSK & Spine' },
+  { id: 'cardiac', label: 'Cardiac & Vascular' },
+  { id: 'abdomen', label: 'Abdomen' },
+  { id: 'head-neck', label: 'Head & Neck' },
+  { id: 'neuro', label: 'Neuro' },
+];
 
 export function LandingHomePage({
   joints,
@@ -72,6 +103,7 @@ export function LandingHomePage({
   onLaunchSubspecialty,
   onLaunchStudio3D,
 }: LandingHomePageProps) {
+  const [selectedStudioSystem, setSelectedStudioSystem] = useState<StudioFilterId>('all');
   const [selectedSystem, setSelectedSystem] = useState<'all' | OrganSystemId>('all');
   const [selectedModality, setSelectedModality] = useState<'all' | ModalityTag>('all');
   const [query, setQuery] = useState('');
@@ -200,6 +232,11 @@ export function LandingHomePage({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [searchOpen, onSetSearchOpen, filteredPalette, activeCmdIdx]);
 
+  const filteredStudios = useMemo(() => {
+    if (selectedStudioSystem === 'all') return STUDIO_3D_CATALOG;
+    return STUDIO_3D_CATALOG.filter((studio) => studio.organSystem === selectedStudioSystem);
+  }, [selectedStudioSystem]);
+
   const showInteractiveMskJoints =
     (selectedSystem === 'all' || selectedSystem === 'msk') &&
     (selectedModality === 'all' || selectedModality === 'MRI');
@@ -246,7 +283,7 @@ export function LandingHomePage({
           </div>
         </header>
 
-        {/* Section 1: Symmetrical 2-Column Interactive 3D Studios */}
+        {/* Section 1: Symmetrical 3-Column Interactive 3D Studios (16 Studios across MSK/Spine, Cardiac/Vascular, Abdomen, Head & Neck & Neuro) */}
         <section id="studios-3d" className="v2-section" aria-labelledby="v2-studios-heading">
           <div className="v2-section-head">
             <p className="v2-eyebrow">Interactive 3D Studios</p>
@@ -255,8 +292,29 @@ export function LandingHomePage({
             </h2>
           </div>
 
-          <div className="v2-grid-2">
-            {STUDIO_3D_CATALOG.map((studio) => {
+          {/* Calm Underlined Organ-System Filter Strip */}
+          <div
+            className="v2-tabs-bar"
+            role="tablist"
+            aria-label="Filter 3D studios by organ system"
+            style={{ marginBottom: '24px' }}
+          >
+            {STUDIO_FILTER_TABS.map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={selectedStudioSystem === tab.id}
+                className={`v2-tab ${selectedStudioSystem === tab.id ? 'is-active' : ''}`}
+                onClick={() => setSelectedStudioSystem(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="v2-grid-3">
+            {filteredStudios.map((studio) => {
               const defaultType = studio.types[1]?.id ?? studio.types[0].id;
               return (
                 <article

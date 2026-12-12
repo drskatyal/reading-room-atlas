@@ -1,5 +1,15 @@
 import type { StudioKind } from '../core/studio3d/studioSceneBuilder';
 import type { ModalityTag, OrganSystemId } from '../types/atlas';
+import { AORTA_STUDIO_DEF } from './aortaStudioData';
+import { HIP_STUDIO_DEF } from './hipStudioData';
+import { LIVER_STUDIO_DEF } from './liverStudioData';
+import { MENISCUS_STUDIO_DEF } from './meniscusStudioData';
+import { NECK_STUDIO_DEF } from './neckStudioData';
+import { PELVIS_STUDIO_DEF } from './pelvisStudioData';
+import { RENAL_STUDIO_DEF } from './renalStudioData';
+import { SPINE_STUDIO_DEF } from './spineStudioData';
+import { STROKE_STUDIO_DEF } from './strokeStudioData';
+import { WRIST_STUDIO_DEF } from './wristStudioData';
 
 export interface StudioCameraView {
   id: string;
@@ -503,7 +513,24 @@ export const STUDIO_3D_CATALOG: Studio3DDefinition[] = [
   },
 
   /* --------------------------------------------------------------------------
-   * 4. 3D BRAIN STUDIO — DEMENTIA & LOBAR ATROPHY SPECTRUM
+   * 4–8. SCULPTED MSK & SPINE 3D STUDIOS: HIP FAI, KNEE MENISCUS, WRIST TFCC, LUMBAR SPINE, PELVIC RING
+   * -------------------------------------------------------------------------- */
+  HIP_STUDIO_DEF,
+  MENISCUS_STUDIO_DEF,
+  WRIST_STUDIO_DEF,
+  SPINE_STUDIO_DEF,
+  PELVIS_STUDIO_DEF,
+
+  /* --------------------------------------------------------------------------
+   * 9–12. CARDIAC/VASCULAR, ABDOMEN & HEAD-NECK 3D STUDIOS
+   * -------------------------------------------------------------------------- */
+  AORTA_STUDIO_DEF,
+  RENAL_STUDIO_DEF,
+  LIVER_STUDIO_DEF,
+  NECK_STUDIO_DEF,
+
+  /* --------------------------------------------------------------------------
+   * 7. 3D BRAIN STUDIO — DEMENTIA & LOBAR ATROPHY SPECTRUM
    * -------------------------------------------------------------------------- */
   {
     id: 'neuro-dementia',
@@ -812,6 +839,11 @@ export const STUDIO_3D_CATALOG: Studio3DDefinition[] = [
       },
     ],
   },
+
+  /* --------------------------------------------------------------------------
+   * 16. 3D NEUROVASCULAR STUDIO — CIRCLE OF WILLIS, STROKE & HEMORRHAGE
+   * -------------------------------------------------------------------------- */
+  STROKE_STUDIO_DEF,
 ];
 
 export function getStudio3DDefinition(id: string): Studio3DDefinition | undefined {

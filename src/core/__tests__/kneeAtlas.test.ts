@@ -17,13 +17,25 @@ import {
 import { ALL_JOINT_ATLASES, ANKLE_ATLAS } from '../../data/joints';
 import { ORDERED_MASTERCLASS_DECKS } from '../../data/masterclassDecks';
 import { STUDIO_3D_CATALOG } from '../../data/studio3dCatalog';
+import { getRadiologistDepth } from '../../data/studio3dClinicalDepth';
+import { getQuizQuestionsForStudio, STUDIO3D_QUIZ_BANK } from '../../data/studio3dQuizData';
 import { ORGAN_SYSTEMS, SUBSPECIALTY_MODULES } from '../../data/subspecialtyCurriculum';
+import { buildAortaPartSpecs } from '../studio3d/aortaAnatomySculptor';
 import {
   carveHillSachsDefect,
   carveOrganicPlateauCrater,
   sliceOrganicFractureSurface,
 } from '../studio3d/csgFractureEngine';
 import { sliceGeometryByPlane } from '../studio3d/fractureSlicer';
+import { buildHipFaiPartSpecs } from '../studio3d/hipAnatomySculptor';
+import { buildLiverPartSpecs } from '../studio3d/liverAnatomySculptor';
+import { buildMeniscusPartSpecs } from '../studio3d/meniscusAnatomySculptor';
+import { buildNeckPartSpecs } from '../studio3d/neckAnatomySculptor';
+import { buildPelvisPartSpecs } from '../studio3d/pelvisAnatomySculptor';
+import { buildRenalPartSpecs } from '../studio3d/renalAnatomySculptor';
+import { buildSpinePartSpecs } from '../studio3d/spineAnatomySculptor';
+import { buildStrokePartSpecs } from '../studio3d/strokeAnatomySculptor';
+import { buildWristPartSpecs } from '../studio3d/wristAnatomySculptor';
 import {
   buildKneeFellowshipReport,
   KNEE_MODULES,
@@ -464,8 +476,47 @@ describe('ReadingRoom Multi-Joint 3T Atlas & Platform Suite', () => {
     }
   });
 
-  it('validates all 6 Interactive 3D Studios, /studio routes, and real-time 3D fracture plane slicing', () => {
-    expect(STUDIO_3D_CATALOG).toHaveLength(6);
+  it('validates all 16 Interactive 3D Studios, /studio routes, organ-system buckets, radiologist depth, quiz bank, and zero raw markdown', () => {
+    expect(STUDIO_3D_CATALOG).toHaveLength(16);
+
+    // Ensure clean organ-system ordering: MSK & Spine (8), Cardiac/Vascular (1), Abdomen (2), Head & Neck (1), Neuro (4)
+    expect(STUDIO_3D_CATALOG.map((s) => s.id)).toEqual([
+      'schatzker',
+      'weber-ankle',
+      'shoulder-instability',
+      'hip-fai',
+      'knee-meniscus',
+      'wrist-tfcc',
+      'lumbar-spine',
+      'pelvis-acetabulum',
+      'aortic-vascular',
+      'renal-bosniak',
+      'liver-lirads',
+      'headneck-spaces',
+      'neuro-dementia',
+      'neuro-leukodystrophy',
+      'neuro-hiv-cns',
+      'neuro-vascular',
+    ]);
+
+    const bucketCounts: Record<string, number> = {
+      msk: 0,
+      cardiac: 0,
+      abdomen: 0,
+      'head-neck': 0,
+      neuro: 0,
+    };
+    for (const s of STUDIO_3D_CATALOG) {
+      expect(s.organSystem in bucketCounts, `Unexpected studio organSystem: ${s.organSystem}`).toBe(true);
+      bucketCounts[s.organSystem]++;
+    }
+    expect(bucketCounts).toEqual({
+      msk: 8,
+      cardiac: 1,
+      abdomen: 2,
+      'head-neck': 1,
+      neuro: 4,
+    });
 
     expect(parseRoute('/studio/schatzker/II')).toEqual({
       jointId: 'ankle',
@@ -473,7 +524,63 @@ describe('ReadingRoom Multi-Joint 3T Atlas & Platform Suite', () => {
       curriculumId: 'schatzker',
       slideParam: 'ii',
     });
+    expect(parseRoute('/studio/hip-fai/Cam')).toEqual({
+      jointId: 'ankle',
+      mode: 'studio3d',
+      curriculumId: 'hip-fai',
+      slideParam: 'cam',
+    });
+    expect(parseRoute('/studio/lumbar-spine/Extrusion')).toEqual({
+      jointId: 'ankle',
+      mode: 'studio3d',
+      curriculumId: 'lumbar-spine',
+      slideParam: 'extrusion',
+    });
+    expect(parseRoute('/studio/aortic-vascular/Stanford-A')).toEqual({
+      jointId: 'ankle',
+      mode: 'studio3d',
+      curriculumId: 'aortic-vascular',
+      slideParam: 'stanford-a',
+    });
+    expect(parseRoute('/studio/pelvis-acetabulum/APC-III')).toEqual({
+      jointId: 'ankle',
+      mode: 'studio3d',
+      curriculumId: 'pelvis-acetabulum',
+      slideParam: 'apc-iii',
+    });
+    expect(parseRoute('/studio/headneck-spaces/Carotid-Body-Tumor')).toEqual({
+      jointId: 'ankle',
+      mode: 'studio3d',
+      curriculumId: 'headneck-spaces',
+      slideParam: 'carotid-body-tumor',
+    });
+    expect(parseRoute('/studio/neuro-vascular/Epidural-Hematoma')).toEqual({
+      jointId: 'ankle',
+      mode: 'studio3d',
+      curriculumId: 'neuro-vascular',
+      slideParam: 'epidural-hematoma',
+    });
     expect(buildRoute('ankle', 'studio3d', undefined, 'II', 'schatzker')).toBe('/studio/schatzker/II');
+    expect(buildRoute('ankle', 'studio3d', undefined, 'TFCC-1B', 'wrist-tfcc')).toBe(
+      '/studio/wrist-tfcc/TFCC-1B'
+    );
+    expect(buildRoute('ankle', 'studio3d', undefined, 'Bosniak-IV', 'renal-bosniak')).toBe(
+      '/studio/renal-bosniak/Bosniak-IV'
+    );
+    expect(buildRoute('ankle', 'studio3d', undefined, 'LR-5-HCC', 'liver-lirads')).toBe(
+      '/studio/liver-lirads/LR-5-HCC'
+    );
+    expect(buildRoute('ankle', 'studio3d', undefined, 'APC-II', 'pelvis-acetabulum')).toBe(
+      '/studio/pelvis-acetabulum/APC-II'
+    );
+    expect(buildRoute('ankle', 'studio3d', undefined, 'Parotid-Pleomorphic', 'headneck-spaces')).toBe(
+      '/studio/headneck-spaces/Parotid-Pleomorphic'
+    );
+    expect(buildRoute('ankle', 'studio3d', undefined, 'MCA-M1-ASPECTS', 'neuro-vascular')).toBe(
+      '/studio/neuro-vascular/MCA-M1-ASPECTS'
+    );
+
+    const forbidden = /radiology\s*assistant|radsource|radiopaedia|\btotalsegmentator\b|\btcia\b|thereadingroomrad/i;
 
     for (const studio of STUDIO_3D_CATALOG) {
       expect(studio.types.length).toBeGreaterThanOrEqual(4);
@@ -481,6 +588,115 @@ describe('ReadingRoom Multi-Joint 3T Atlas & Platform Suite', () => {
       expect(fs.existsSync(imgPath), `Missing studio real case image: ${imgPath}`).toBe(true);
       const mp3Path = path.join(PUBLIC_ROOT, studio.audioUrl.replace(/^\//, ''));
       expect(fs.existsSync(mp3Path), `Missing studio audio: ${mp3Path}`).toBe(true);
+
+      for (const s of collectAllStrings(studio)) {
+        expect(s, `Forbidden attribution in studio ${studio.id}: ${s.slice(0, 120)}`).not.toMatch(forbidden);
+        expect(s, `Raw ** markdown found in studio ${studio.id}: ${s.slice(0, 120)}`).not.toMatch(/\*\*/);
+      }
+
+      for (const t of studio.types) {
+        const depth = getRadiologistDepth(studio.id, t.id);
+        expect(depth, `Missing radiologist depth profile for ${studio.id}:${t.id}`).toBeDefined();
+        expect(depth!.sequences.length).toBeGreaterThanOrEqual(2);
+        expect(depth!.measurements.length).toBeGreaterThanOrEqual(1);
+        expect(depth!.mimics.length).toBeGreaterThanOrEqual(1);
+        expect(depth!.surgeonChecklist.length).toBeGreaterThanOrEqual(1);
+        expect(depth!.synopticDictation.length).toBeGreaterThan(40);
+        for (const s of collectAllStrings(depth)) {
+          expect(s, `Forbidden attribution in depth ${studio.id}:${t.id}: ${s.slice(0, 120)}`).not.toMatch(forbidden);
+          expect(s, `Raw ** markdown found in depth ${studio.id}:${t.id}: ${s.slice(0, 120)}`).not.toMatch(/\*\*/);
+        }
+      }
+
+      // Board-Style Unknown Case Quiz Bank validation (>= 2 valid questions per studio)
+      const studioQuestions = getQuizQuestionsForStudio(studio.id);
+      expect(
+        studioQuestions.length,
+        `Studio ${studio.id} must have >= 2 board-style unknown case questions`
+      ).toBeGreaterThanOrEqual(2);
+      const validTypeIds = new Set(studio.types.map((t) => t.id));
+      for (const q of studioQuestions) {
+        expect(validTypeIds.has(q.targetTypeId), `Invalid quiz targetTypeId ${q.targetTypeId} for ${studio.id}`).toBe(
+          true
+        );
+        expect(q.options).toHaveLength(4);
+        expect(q.correctIndex).toBeGreaterThanOrEqual(0);
+        expect(q.correctIndex).toBeLessThanOrEqual(3);
+        expect(q.clinicalStem.length).toBeGreaterThan(20);
+        expect(q.consultantRationale.length).toBeGreaterThan(20);
+        expect(q.boardPearl.length).toBeGreaterThan(15);
+      }
+    }
+
+    // Verify zero ** markdown and zero forbidden attribution across entire quiz bank
+    expect(STUDIO3D_QUIZ_BANK.length).toBeGreaterThanOrEqual(32);
+    const quizStudioIds = new Set(STUDIO_3D_CATALOG.map((s) => s.id));
+    for (const q of STUDIO3D_QUIZ_BANK) {
+      expect(quizStudioIds.has(q.studioId as (typeof STUDIO_3D_CATALOG)[number]['id'])).toBe(true);
+      for (const s of collectAllStrings(q)) {
+        expect(s, `Forbidden attribution in quiz ${q.id}: ${s.slice(0, 120)}`).not.toMatch(forbidden);
+        expect(s, `Raw ** markdown found in quiz ${q.id}: ${s.slice(0, 120)}`).not.toMatch(/\*\*/);
+      }
+    }
+  });
+
+  it('validates Wave 1 & Wave 2 sculpted 3D studios and real-time CSG fracture carving', () => {
+    // Verify all 7 sculpted Wave 1 & Wave 2 3D studios produce valid non-empty finite geometries
+    const sculptorChecks: Array<{
+      studioId: string;
+      sampleTypes: string[];
+      build: (typeId: string) => ReturnType<typeof buildHipFaiPartSpecs>;
+    }> = [
+      { studioId: 'hip-fai', sampleTypes: ['Normal', 'Cam', 'AVN-Steinberg', 'Labral-Tear'], build: buildHipFaiPartSpecs },
+      {
+        studioId: 'knee-meniscus',
+        sampleTypes: ['Normal', 'Bucket-Handle', 'Root-Tear', 'Ramp-Lesion'],
+        build: buildMeniscusPartSpecs,
+      },
+      {
+        studioId: 'wrist-tfcc',
+        sampleTypes: ['Normal', 'TFCC-1B', 'Scaphoid-Waist', 'SLIL-DISI'],
+        build: buildWristPartSpecs,
+      },
+      {
+        studioId: 'lumbar-spine',
+        sampleTypes: ['Normal', 'Extrusion', 'Spondylolysis', 'Burst-TLICS'],
+        build: buildSpinePartSpecs,
+      },
+      {
+        studioId: 'aortic-vascular',
+        sampleTypes: ['Normal', 'Stanford-A', 'Saddle-PE', 'Aneurysm-Rupture'],
+        build: buildAortaPartSpecs,
+      },
+      {
+        studioId: 'renal-bosniak',
+        sampleTypes: ['Normal', 'Bosniak-IV', 'Clear-Cell-RCC', 'AML'],
+        build: buildRenalPartSpecs,
+      },
+      {
+        studioId: 'liver-lirads',
+        sampleTypes: ['Normal', 'LR-5-HCC', 'LR-M-Cholangio', 'LR-TIV'],
+        build: buildLiverPartSpecs,
+      },
+    ];
+
+    for (const check of sculptorChecks) {
+      for (const typeId of check.sampleTypes) {
+        const specs = check.build(typeId);
+        expect(specs.length, `${check.studioId}:${typeId} returned empty part specs`).toBeGreaterThanOrEqual(3);
+        for (const spec of specs) {
+          const pos = spec.corticalGeo.getAttribute('position');
+          expect(pos, `${check.studioId}:${typeId}:${spec.id} missing position attribute`).toBeDefined();
+          expect(pos.count, `${check.studioId}:${typeId}:${spec.id} empty cortical mesh`).toBeGreaterThan(24);
+          expect(Number.isFinite(pos.getX(0)) && Number.isFinite(pos.getY(0)) && Number.isFinite(pos.getZ(0))).toBe(
+            true
+          );
+          spec.corticalGeo.dispose();
+          if (spec.cancellousGeo) {
+            spec.cancellousGeo.dispose();
+          }
+        }
+      }
     }
 
     // Verify 3D fracture plane slicer produces both cortical halves + cancellous caps
@@ -517,5 +733,48 @@ describe('ReadingRoom Multi-Joint 3T Atlas & Platform Suite', () => {
     expect(hs.impactionBed.getAttribute('position').count).toBeGreaterThan(12);
     headProxy.dispose();
     box.dispose();
-  });
+  }, 60_000);
+
+  it('validates Wave 3 sculpted 3D studios (Pelvic Ring, Deep Neck Spaces & Neurovascular Circle of Willis)', () => {
+    const wave3Checks: Array<{
+      studioId: string;
+      sampleTypes: string[];
+      build: (typeId: string) => ReturnType<typeof buildHipFaiPartSpecs>;
+    }> = [
+      {
+        studioId: 'pelvis-acetabulum',
+        sampleTypes: ['Normal', 'APC-III', 'LC-II', 'Acetabular-Post-Wall'],
+        build: buildPelvisPartSpecs,
+      },
+      {
+        studioId: 'headneck-spaces',
+        sampleTypes: ['Normal', 'Parotid-Pleomorphic', 'Carotid-Body-Tumor', 'Retropharyngeal-Abscess'],
+        build: buildNeckPartSpecs,
+      },
+      {
+        studioId: 'neuro-vascular',
+        sampleTypes: ['Normal', 'MCA-M1-ASPECTS', 'Epidural-Hematoma', 'Aneurysmal-SAH', 'Venous-Sinus-CVST'],
+        build: buildStrokePartSpecs,
+      },
+    ];
+
+    for (const check of wave3Checks) {
+      for (const typeId of check.sampleTypes) {
+        const specs = check.build(typeId);
+        expect(specs.length, `${check.studioId}:${typeId} returned empty part specs`).toBeGreaterThanOrEqual(3);
+        for (const spec of specs) {
+          const pos = spec.corticalGeo.getAttribute('position');
+          expect(pos, `${check.studioId}:${typeId}:${spec.id} missing position attribute`).toBeDefined();
+          expect(pos.count, `${check.studioId}:${typeId}:${spec.id} empty cortical mesh`).toBeGreaterThan(24);
+          expect(Number.isFinite(pos.getX(0)) && Number.isFinite(pos.getY(0)) && Number.isFinite(pos.getZ(0))).toBe(
+            true
+          );
+          spec.corticalGeo.dispose();
+          if (spec.cancellousGeo) {
+            spec.cancellousGeo.dispose();
+          }
+        }
+      }
+    }
+  }, 60_000);
 });

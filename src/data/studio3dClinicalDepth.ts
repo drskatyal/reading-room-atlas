@@ -1,8 +1,19 @@
+import { AORTA_RADIOLOGIST_DEPTH } from './aortaStudioData';
+import { HIP_RADIOLOGIST_DEPTH } from './hipStudioData';
+import { LIVER_RADIOLOGIST_DEPTH } from './liverStudioData';
+import { MENISCUS_RADIOLOGIST_DEPTH } from './meniscusStudioData';
+import { NECK_RADIOLOGIST_DEPTH } from './neckStudioData';
+import { PELVIS_RADIOLOGIST_DEPTH } from './pelvisStudioData';
+import { RENAL_RADIOLOGIST_DEPTH } from './renalStudioData';
+import { SPINE_RADIOLOGIST_DEPTH } from './spineStudioData';
+import { STROKE_RADIOLOGIST_DEPTH } from './strokeStudioData';
+import { WRIST_RADIOLOGIST_DEPTH } from './wristStudioData';
+
 /**
  * Fellowship-Grade Radiologist Clinical Depth Registry
  * Sequence-by-sequence signal tables, quantitative measurement protocols,
  * mimics & differentiators, surgeon-critical reporting checklists, and
- * lesion-specific synoptic dictation across all 6 3D Studios.
+ * lesion-specific synoptic dictation across all 16 3D Studios.
  */
 
 export interface SequenceSignalRow {
@@ -986,6 +997,17 @@ const DEPTH_BY_KEY: Record<string, StudioRadiologistDepth> = {
     synopticDictation:
       'MRI BRAIN W/WO CONTRAST (CRITICAL — CNS TUBERCULOSIS)\nMENINGES & VENTRICLES: Thick, avid leptomeningeal enhancement coating the suprasellar, interpeduncular, and Sylvian basal cisterns with communicating hydrocephalus and two small T2-hypointense, ring-enhancing parenchymal tuberculomas.\nDWI / ADC: Acute focal punctate restricted diffusion in the right lentiform nucleus consistent with lenticulostriate perforator endarteritis infarct.\nIMPRESSION: Classic CNS Tuberculosis triad (basal exudative meningitis, communicating hydrocephalus, and acute perforator infarct). Urgent infectious disease / neurology management (RIPE + dexamethasone).',
   },
+
+  ...HIP_RADIOLOGIST_DEPTH,
+  ...MENISCUS_RADIOLOGIST_DEPTH,
+  ...WRIST_RADIOLOGIST_DEPTH,
+  ...SPINE_RADIOLOGIST_DEPTH,
+  ...PELVIS_RADIOLOGIST_DEPTH,
+  ...AORTA_RADIOLOGIST_DEPTH,
+  ...RENAL_RADIOLOGIST_DEPTH,
+  ...LIVER_RADIOLOGIST_DEPTH,
+  ...NECK_RADIOLOGIST_DEPTH,
+  ...STROKE_RADIOLOGIST_DEPTH,
 };
 
 export function getRadiologistDepth(studioId: string, typeId: string): StudioRadiologistDepth | undefined {

@@ -1,12 +1,19 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { buildAortaPartSpecs } from './aortaAnatomySculptor';
 import { buildBrainInteriorLesions, type BrainLandmarks } from './brainPathologySculptor';
 import {
   carveOrganicPlateauCrater,
   shadeFractureLineOnBone,
   sliceOrganicFractureSurface,
 } from './csgFractureEngine';
+import { buildHipFaiPartSpecs, type SculptedPartSpec } from './hipAnatomySculptor';
+import { buildLiverPartSpecs } from './liverAnatomySculptor';
+import { buildMeniscusPartSpecs } from './meniscusAnatomySculptor';
+import { buildNeckPartSpecs, NECK_MM_PER_UNIT } from './neckAnatomySculptor';
+import { buildPelvisPartSpecs, PELVIS_MM_PER_UNIT } from './pelvisAnatomySculptor';
+import { buildRenalPartSpecs } from './renalAnatomySculptor';
 import {
   buildAnatomicalIghlPouch,
   buildBhaglBoneFleck,
@@ -24,7 +31,10 @@ import {
   carveSculptedHillSachs,
   shadeBonePathologyZone,
 } from './shoulderAnatomySculptor';
+import { buildSpinePartSpecs } from './spineAnatomySculptor';
+import { buildStrokePartSpecs, STROKE_MM_PER_UNIT } from './strokeAnatomySculptor';
 import { createDarkroomContactShadow, ensureGeometryBvh } from './studioRenderer';
+import { buildWristPartSpecs } from './wristAnatomySculptor';
 import {
   createCancellousInteriorMaterial,
   createComputedRadiographMaterial,
@@ -37,10 +47,22 @@ export type StudioKind =
   | 'schatzker'
   | 'weber-ankle'
   | 'shoulder-instability'
+  | 'hip-fai'
+  | 'knee-meniscus'
+  | 'wrist-tfcc'
+  | 'lumbar-spine'
+  | 'pelvis-acetabulum'
+  | 'aortic-vascular'
+  | 'renal-bosniak'
+  | 'liver-lirads'
+  | 'headneck-spaces'
   | 'neuro-dementia'
   | 'neuro-leukodystrophy'
-  | 'neuro-hiv-cns';
+  | 'neuro-hiv-cns'
+  | 'neuro-vascular';
 
+export type AnatomicalGroup = 'glenoid' | 'humerus' | 'primary' | 'secondary';
+export type AnatomicalFocus = 'together' | AnatomicalGroup;
 export type BrainInteriorMode = 'open' | 'axial' | 'coronal' | 'glass';
 
 export interface Studio3DPart {
@@ -60,7 +82,7 @@ export interface Studio3DPart {
   isPathologyAccent?: boolean;
   isGlassCortex?: boolean;
   isCutoutFragment?: boolean;
-  anatomicalGroup?: 'glenoid' | 'humerus';
+  anatomicalGroup?: AnatomicalGroup;
   brainLayer?: 'right-shell' | 'left-shell' | 'deep-core' | 'lesion';
   baseOpacity?: number;
   corticalMeshes: THREE.Mesh[];
@@ -172,7 +194,7 @@ function makePart(
     isPathologyAccent?: boolean;
     isGlassCortex?: boolean;
     isCutoutFragment?: boolean;
-    anatomicalGroup?: 'glenoid' | 'humerus';
+    anatomicalGroup?: AnatomicalGroup;
     brainLayer?: 'right-shell' | 'left-shell' | 'deep-core' | 'lesion';
     opacity?: number;
   }
@@ -1423,6 +1445,30 @@ function finalizeScene(
   };
 }
 
+function buildFromSculptedSpecs(specs: SculptedPartSpec[], mmPerUnit: number): BuiltStudioScene {
+  const root = new THREE.Group();
+  const parts: Studio3DPart[] = [];
+  for (const s of specs) {
+    const part = makePart(s.id, s.label, s.corticalGeo, s.cancellousGeo, {
+      colorHex: s.colorHex,
+      defaultColorHex: s.defaultColorHex,
+      displacedPos: s.displacedPos,
+      displacedRot: s.displacedRot,
+      displacedScale: s.displacedScale,
+      explodePos: s.explodePos,
+      pinSublabel: s.pinSublabel,
+      isNeighbor: s.isNeighbor,
+      isPathologyAccent: s.isPathologyAccent,
+      isCutoutFragment: s.isCutoutFragment,
+      anatomicalGroup: s.anatomicalGroup,
+      opacity: s.opacity,
+    });
+    parts.push(part);
+    root.add(part.group);
+  }
+  return finalizeScene(root, parts, mmPerUnit);
+}
+
 export async function buildStudio3DScene(
   studio: StudioKind,
   typeId: string
@@ -1430,6 +1476,16 @@ export async function buildStudio3DScene(
   if (studio === 'schatzker') return buildSchatzkerScene(typeId);
   if (studio === 'weber-ankle') return buildWeberAnkleScene(typeId);
   if (studio === 'shoulder-instability') return buildShoulderInstabilityScene(typeId);
+  if (studio === 'hip-fai') return buildFromSculptedSpecs(buildHipFaiPartSpecs(typeId), 41.0);
+  if (studio === 'knee-meniscus') return buildFromSculptedSpecs(buildMeniscusPartSpecs(typeId), 28.5);
+  if (studio === 'wrist-tfcc') return buildFromSculptedSpecs(buildWristPartSpecs(typeId), 25.0);
+  if (studio === 'lumbar-spine') return buildFromSculptedSpecs(buildSpinePartSpecs(typeId), 32.0);
+  if (studio === 'pelvis-acetabulum') return buildFromSculptedSpecs(buildPelvisPartSpecs(typeId), PELVIS_MM_PER_UNIT);
+  if (studio === 'aortic-vascular') return buildFromSculptedSpecs(buildAortaPartSpecs(typeId), 44.0);
+  if (studio === 'renal-bosniak') return buildFromSculptedSpecs(buildRenalPartSpecs(typeId), 36.0);
+  if (studio === 'liver-lirads') return buildFromSculptedSpecs(buildLiverPartSpecs(typeId), 62.0);
+  if (studio === 'headneck-spaces') return buildFromSculptedSpecs(buildNeckPartSpecs(typeId), NECK_MM_PER_UNIT);
+  if (studio === 'neuro-vascular') return buildFromSculptedSpecs(buildStrokePartSpecs(typeId), STROKE_MM_PER_UNIT);
   return buildRealBrainScene(studio, typeId);
 }
 
@@ -1442,7 +1498,7 @@ export function applyStudioMaterialState(
     showNeighbors: boolean;
     peeledIds?: ReadonlySet<string>;
     hoveredId?: string | null;
-    anatomicalFocus?: 'together' | 'glenoid' | 'humerus';
+    anatomicalFocus?: AnatomicalFocus;
     brainViewMode?: BrainInteriorMode;
   }
 ) {

@@ -10,6 +10,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  ClipboardCheck,
   Columns2,
   Copy,
   Expand,
@@ -32,6 +33,7 @@ import {
 import {
   applyStudioMaterialState,
   buildStudio3DScene,
+  type AnatomicalFocus,
   type BrainInteriorMode,
   type BuiltStudioScene,
   type StudioKind,
@@ -49,6 +51,8 @@ import {
   type StudioCameraView,
 } from '../data/studio3dCatalog';
 import { getRadiologistDepth } from '../data/studio3dClinicalDepth';
+import { OrientationGizmo3D, type OrientationGizmo3DProps } from './OrientationGizmo3D';
+import { Studio3DQuizPanel } from './Studio3DQuizPanel';
 
 interface Studio3DWorkspaceProps {
   studioDef: Studio3DDefinition;
@@ -69,7 +73,6 @@ interface MarginCallout {
 }
 
 type SliceAxis = 'coronal' | 'sagittal' | 'axial';
-type AnatomicalFocus = 'together' | 'glenoid' | 'humerus';
 
 interface ViewportProps {
   studioId: StudioKind;
@@ -234,6 +237,8 @@ function Studio3DViewport({
     videoT: 0.24,
   });
   const [marginCallouts, setMarginCallouts] = useState<MarginCallout[]>([]);
+  const [orientationBasis, setOrientationBasis] = useState<OrientationGizmo3DProps['basis']>(null);
+  const lastBasisRef = useRef<OrientationGizmo3DProps['basis']>(null);
   const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>({ w: 1280, h: 660 });
   const [loading, setLoading] = useState(true);
 
@@ -574,6 +579,10 @@ function Studio3DViewport({
     const tmpQuat = new THREE.Quaternion();
     const baseQuat = new THREE.Quaternion();
     const targetQuat = new THREE.Quaternion();
+    const tmpCamRight = new THREE.Vector3();
+    const tmpCamUp = new THREE.Vector3();
+    const tmpCamFwd = new THREE.Vector3();
+    const tmpInvRootQuat = new THREE.Quaternion();
 
     const animate = (now: number) => {
       if (disposed) return;
@@ -665,6 +674,44 @@ function Studio3DViewport({
       if (st.animateMotion && st.manualTimeline === null && frameCount % 6 === 0) {
         onTimelineRef.current?.(sp.videoT);
       }
+      if (frameCount === 1 || frameCount % 4 === 0) {
+        camera.updateMatrixWorld();
+        camera.matrixWorld.extractBasis(tmpCamRight, tmpCamUp, tmpCamFwd);
+        if (built) {
+          tmpInvRootQuat.copy(built.root.quaternion).invert();
+          tmpCamRight.applyQuaternion(tmpInvRootQuat);
+          tmpCamUp.applyQuaternion(tmpInvRootQuat);
+          tmpCamFwd.applyQuaternion(tmpInvRootQuat);
+        }
+        const prev = lastBasisRef.current;
+        const eps = 0.0025;
+        if (
+          !prev ||
+          Math.abs(prev.rx - tmpCamRight.x) > eps ||
+          Math.abs(prev.ry - tmpCamRight.y) > eps ||
+          Math.abs(prev.rz - tmpCamRight.z) > eps ||
+          Math.abs(prev.ux - tmpCamUp.x) > eps ||
+          Math.abs(prev.uy - tmpCamUp.y) > eps ||
+          Math.abs(prev.uz - tmpCamUp.z) > eps ||
+          Math.abs(prev.fx - tmpCamFwd.x) > eps ||
+          Math.abs(prev.fy - tmpCamFwd.y) > eps ||
+          Math.abs(prev.fz - tmpCamFwd.z) > eps
+        ) {
+          const nextBasis = {
+            rx: tmpCamRight.x,
+            ry: tmpCamRight.y,
+            rz: tmpCamRight.z,
+            ux: tmpCamUp.x,
+            uy: tmpCamUp.y,
+            uz: tmpCamUp.z,
+            fx: tmpCamFwd.x,
+            fy: tmpCamFwd.y,
+            fz: tmpCamFwd.z,
+          };
+          lastBasisRef.current = nextBasis;
+          setOrientationBasis(nextBasis);
+        }
+      }
       if (built && frameCount % 3 === 0) {
         if (!st.showLabels) {
           setMarginCallouts((prev) => (prev.length ? [] : prev));
@@ -680,9 +727,13 @@ function Studio3DViewport({
 
           const rawItems: MarginCallout[] = [];
           const seen = new Set<string>();
+          const isGlassBrain =
+            st.studioId === 'neuro-dementia' ||
+            st.studioId === 'neuro-leukodystrophy' ||
+            st.studioId === 'neuro-hiv-cns';
           for (const p of ordered) {
             if (p.isNeighbor || p.isGlassCortex || !p.group.visible) continue;
-            if (hasAccents && st.studioId.startsWith('neuro-') && !p.isPathologyAccent && !p.pinSublabel) {
+            if (hasAccents && isGlassBrain && !p.isPathologyAccent && !p.pinSublabel) {
               continue;
             }
             if (seen.has(p.label)) continue;
@@ -814,6 +865,8 @@ function Studio3DViewport({
     <div className="v2-s3d-viewport-cell">
       <div ref={hostRef} className="v2-s3d-canvas-host" />
 
+      {!compactBadge && <OrientationGizmo3D basis={orientationBasis} />}
+
       {loading && <div className="v2-s3d-loading">Preparing sculpted anatomy…</div>}
 
       {compactBadge && (
@@ -866,15 +919,136 @@ function Studio3DViewport({
   );
 }
 
-function getDefaultShoulderFocus(typeId: string): { focus: AnatomicalFocus; camId: string } {
-  if (typeId === 'Hill-Sachs') return { focus: 'humerus', camId: 'posterolat' };
-  if (typeId === 'Normal' || typeId === 'Perthes' || typeId === 'HAGL' || typeId === 'BHAGL') {
+interface FocusOption {
+  id: AnatomicalFocus;
+  label: string;
+  camId: string;
+}
+
+const STUDIO_FOCUS_OPTIONS: Partial<Record<StudioKind, readonly FocusOption[]>> = {
+  'shoulder-instability': [
+    { id: 'together', label: 'Together', camId: 'ap' },
+    { id: 'glenoid', label: 'Glenoid', camId: 'enface' },
+    { id: 'humerus', label: 'Humeral Head', camId: 'posterolat' },
+  ],
+  'hip-fai': [
+    { id: 'together', label: 'Together', camId: 'ap' },
+    { id: 'primary', label: 'Acetabulum', camId: 'enface' },
+    { id: 'secondary', label: 'Femoral Head', camId: 'dunn' },
+  ],
+  'knee-meniscus': [
+    { id: 'together', label: 'Together', camId: 'above' },
+    { id: 'primary', label: 'Medial', camId: 'above' },
+    { id: 'secondary', label: 'Lateral', camId: 'above' },
+  ],
+  'wrist-tfcc': [
+    { id: 'together', label: 'Together', camId: 'pa' },
+    { id: 'primary', label: 'Carpus', camId: 'pa' },
+    { id: 'secondary', label: 'TFCC', camId: 'above' },
+  ],
+  'lumbar-spine': [
+    { id: 'together', label: 'Together', camId: 'oblique' },
+    { id: 'primary', label: 'Vertebrae', camId: 'sagittal' },
+    { id: 'secondary', label: 'Disc & Nerves', camId: 'axial' },
+  ],
+  'pelvis-acetabulum': [
+    { id: 'together', label: 'Together', camId: 'ap' },
+    { id: 'primary', label: 'Pelvic Ring', camId: 'ap' },
+    { id: 'secondary', label: 'Acetabulum', camId: 'judet' },
+  ],
+  'aortic-vascular': [
+    { id: 'together', label: 'Together', camId: 'laO' },
+    { id: 'primary', label: 'Aorta', camId: 'laO' },
+    { id: 'secondary', label: 'Pulmonary', camId: 'pa' },
+  ],
+  'renal-bosniak': [
+    { id: 'together', label: 'Together', camId: 'coronal' },
+    { id: 'primary', label: 'Parenchyma', camId: 'coronal' },
+    { id: 'secondary', label: 'Lesion & Hilum', camId: 'hilum' },
+  ],
+  'liver-lirads': [
+    { id: 'together', label: 'Together', camId: 'ap' },
+    { id: 'primary', label: 'Capsule', camId: 'ap' },
+    { id: 'secondary', label: 'Vessels & Lesions', camId: 'oblique' },
+  ],
+  'headneck-spaces': [
+    { id: 'together', label: 'Together', camId: 'axial34' },
+    { id: 'primary', label: 'Bones & Airway', camId: 'axial34' },
+    { id: 'secondary', label: 'Spaces & Masses', camId: 'topAxial' },
+  ],
+  'neuro-vascular': [
+    { id: 'together', label: 'Together', camId: 'anterior34' },
+    { id: 'primary', label: 'Brain & Skull', camId: 'anterior34' },
+    { id: 'secondary', label: 'Vessels & Bleed', camId: 'basalWillis' },
+  ],
+};
+
+function getDefaultAnatomicalFocus(
+  studioId: StudioKind,
+  typeId: string
+): { focus: AnatomicalFocus; camId: string } | null {
+  if (studioId === 'shoulder-instability') {
+    if (typeId === 'Hill-Sachs') return { focus: 'humerus', camId: 'posterolat' };
+    if (typeId === 'Normal' || typeId === 'Perthes' || typeId === 'HAGL' || typeId === 'BHAGL') {
+      return { focus: 'together', camId: 'ap' };
+    }
+    if (typeId === 'Reverse' || typeId === 'Kim' || typeId === 'POLPSA') {
+      return { focus: 'glenoid', camId: 'postglenoid' };
+    }
+    return { focus: 'glenoid', camId: 'enface' };
+  }
+  if (studioId === 'hip-fai') {
+    if (typeId === 'AVN-Steinberg') return { focus: 'secondary', camId: 'ap' };
+    if (typeId === 'Cam') return { focus: 'together', camId: 'dunn' };
+    if (typeId === 'Labral-Tear' || typeId === 'Chondral-Delam') {
+      return { focus: 'primary', camId: 'enface' };
+    }
     return { focus: 'together', camId: 'ap' };
   }
-  if (typeId === 'Reverse' || typeId === 'Kim' || typeId === 'POLPSA') {
-    return { focus: 'glenoid', camId: 'postglenoid' };
+  if (studioId === 'knee-meniscus') {
+    if (typeId === 'Root-Tear' || typeId === 'Ramp-Lesion') {
+      return { focus: 'together', camId: 'posterior' };
+    }
+    if (typeId === 'Horizontal-Cleavage') {
+      return { focus: 'together', camId: 'oblique' };
+    }
+    return { focus: 'together', camId: 'above' };
   }
-  return { focus: 'glenoid', camId: 'enface' };
+  if (studioId === 'wrist-tfcc') {
+    if (typeId === 'Perilunate') return { focus: 'together', camId: 'lat' };
+    if (typeId === 'SLIL-DISI') return { focus: 'together', camId: 'dorsal' };
+    return { focus: 'together', camId: 'pa' };
+  }
+  if (studioId === 'lumbar-spine') {
+    if (typeId === 'Spondylolysis' || typeId === 'Burst-TLICS') {
+      return { focus: 'together', camId: 'sagittal' };
+    }
+    if (typeId === 'Far-Lateral') return { focus: 'together', camId: 'ap' };
+    return { focus: 'together', camId: 'oblique' };
+  }
+  if (studioId === 'aortic-vascular') {
+    if (typeId === 'Saddle-PE') return { focus: 'together', camId: 'pa' };
+    return { focus: 'together', camId: 'laO' };
+  }
+  if (studioId === 'renal-bosniak') {
+    if (typeId === 'Clear-Cell-RCC') return { focus: 'together', camId: 'oblique' };
+    return { focus: 'together', camId: 'coronal' };
+  }
+  if (studioId === 'liver-lirads') {
+    if (typeId === 'LR-M-Cholangio') return { focus: 'together', camId: 'oblique' };
+    return { focus: 'together', camId: 'ap' };
+  }
+  if (studioId === 'pelvis-acetabulum') {
+    if (typeId === 'Acetabular-Post-Wall') return { focus: 'together', camId: 'judet' };
+    return { focus: 'together', camId: 'ap' };
+  }
+  if (studioId === 'headneck-spaces') {
+    return { focus: 'together', camId: 'axial34' };
+  }
+  if (studioId === 'neuro-vascular') {
+    return { focus: 'together', camId: 'anterior34' };
+  }
+  return null;
 }
 
 function getDefaultBrainInterior(typeId: string): {
@@ -907,20 +1081,24 @@ export function Studio3DWorkspace({
     studioDef.types.findIndex((t) => t.id === activeTypeId)
   );
   const activeType = studioDef.types[activeTypeIdx] ?? studioDef.types[0];
-  const isNeuroStudio = studioDef.id.startsWith('neuro-');
+  const isGlassBrainStudio =
+    studioDef.id === 'neuro-dementia' ||
+    studioDef.id === 'neuro-leukodystrophy' ||
+    studioDef.id === 'neuro-hiv-cns';
 
-  const [anatomicalFocus, setAnatomicalFocus] = useState<AnatomicalFocus>(() =>
-    studioDef.id === 'shoulder-instability' ? getDefaultShoulderFocus(activeType.id).focus : 'together'
-  );
+  const [anatomicalFocus, setAnatomicalFocus] = useState<AnatomicalFocus>(() => {
+    const def = getDefaultAnatomicalFocus(studioDef.id, activeType.id);
+    return def ? def.focus : 'together';
+  });
   const [brainViewMode, setBrainViewMode] = useState<BrainInteriorMode>(() =>
-    isNeuroStudio ? getDefaultBrainInterior(activeType.id).mode : 'open'
+    isGlassBrainStudio ? getDefaultBrainInterior(activeType.id).mode : 'open'
   );
   const [cameraIdx, setCameraIdx] = useState(() => {
-    if (studioDef.id === 'shoulder-instability') {
-      const targetId = getDefaultShoulderFocus(activeType.id).camId;
-      const idx = studioDef.cameras.findIndex((c) => c.id === targetId);
+    const focusDef = getDefaultAnatomicalFocus(studioDef.id, activeType.id);
+    if (focusDef) {
+      const idx = studioDef.cameras.findIndex((c) => c.id === focusDef.camId);
       if (idx >= 0) return idx;
-    } else if (isNeuroStudio) {
+    } else if (isGlassBrainStudio) {
       const targetId = getDefaultBrainInterior(activeType.id).camId;
       const idx = studioDef.cameras.findIndex((c) => c.id === targetId);
       if (idx >= 0) return idx;
@@ -939,15 +1117,15 @@ export function Studio3DWorkspace({
   const [timelinePos, setTimelinePos] = useState(0.62);
   const [manualTimeline, setManualTimeline] = useState<number | null>(null);
   const [sliceEnabled, setSliceEnabled] = useState(() => {
-    if (!isNeuroStudio) return false;
+    if (!isGlassBrainStudio) return false;
     const def = getDefaultBrainInterior(activeType.id);
     return def.mode === 'axial' || def.mode === 'coronal';
   });
   const [slicePos, setSlicePos] = useState(() =>
-    isNeuroStudio ? getDefaultBrainInterior(activeType.id).slicePos : 0.05
+    isGlassBrainStudio ? getDefaultBrainInterior(activeType.id).slicePos : 0.05
   );
   const [sliceAxis, setSliceAxis] = useState<SliceAxis>(() =>
-    isNeuroStudio ? getDefaultBrainInterior(activeType.id).sliceAxis : 'coronal'
+    isGlassBrainStudio ? getDefaultBrainInterior(activeType.id).sliceAxis : 'coronal'
   );
   const [peeledIds, setPeeledIds] = useState<Set<string>>(() => new Set());
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
@@ -965,9 +1143,13 @@ export function Studio3DWorkspace({
   const [showRealCase, setShowRealCase] = useState(false);
 
   const [showSidePanel, setShowSidePanel] = useState(true);
+  const [quizMode, setQuizMode] = useState(false);
+  const [quizRevealed, setQuizRevealed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'type' | 'measurements' | 'classification' | 'dictation'>('type');
   const [copiedDictation, setCopiedDictation] = useState(false);
+
+  const isQuizMasked = quizMode && !quizRevealed;
 
   const radDepth = getRadiologistDepth(studioDef.id, activeType.id);
   const activeDictationText = radDepth?.synopticDictation ?? studioDef.dictationTemplate;
@@ -975,20 +1157,26 @@ export function Studio3DWorkspace({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
+  // Reset Board Unknown Case Quiz state whenever studio changes
+  useEffect(() => {
+    setQuizMode(false);
+    setQuizRevealed(false);
+  }, [studioDef.id]);
+
   // Smart default anatomical focus + interior brain cut plane per lesion
   useEffect(() => {
     setPeeledIds(new Set());
     setHoveredLabel(null);
-    if (studioDef.id === 'shoulder-instability') {
-      const { focus, camId } = getDefaultShoulderFocus(activeType.id);
-      setAnatomicalFocus(focus);
+    const focusDef = getDefaultAnatomicalFocus(studioDef.id, activeType.id);
+    if (focusDef) {
+      setAnatomicalFocus(focusDef.focus);
       setSliceEnabled(false);
-      const idx = studioDef.cameras.findIndex((c) => c.id === camId);
+      const idx = studioDef.cameras.findIndex((c) => c.id === focusDef.camId);
       if (idx >= 0) {
         setCameraIdx(idx);
         setCameraTrigger((t) => t + 1);
       }
-    } else if (studioDef.id.startsWith('neuro-')) {
+    } else if (isGlassBrainStudio) {
       setAnatomicalFocus('together');
       const def = getDefaultBrainInterior(activeType.id);
       setBrainViewMode(def.mode);
@@ -1036,13 +1224,14 @@ export function Studio3DWorkspace({
     [studioDef.cameras]
   );
 
-  const handleSelectShoulderFocus = useCallback(
+  const focusOptions = STUDIO_FOCUS_OPTIONS[studioDef.id];
+
+  const handleSelectAnatomicalFocus = useCallback(
     (nextFocus: AnatomicalFocus) => {
       setAnatomicalFocus(nextFocus);
-      if (studioDef.id === 'shoulder-instability') {
-        const camId =
-          nextFocus === 'glenoid' ? 'enface' : nextFocus === 'humerus' ? 'posterolat' : 'ap';
-        const idx = studioDef.cameras.findIndex((c) => c.id === camId);
+      const opt = STUDIO_FOCUS_OPTIONS[studioDef.id]?.find((o) => o.id === nextFocus);
+      if (opt) {
+        const idx = studioDef.cameras.findIndex((c) => c.id === opt.camId);
         if (idx >= 0) setCameraIdx(idx);
         setCameraTrigger((t) => t + 1);
       }
@@ -1075,6 +1264,19 @@ export function Studio3DWorkspace({
     setPeeledIds(new Set());
   }, []);
 
+  const handleToggleQuiz = useCallback(() => {
+    setQuizMode((prev) => {
+      const next = !prev;
+      setQuizRevealed(false);
+      if (next) {
+        setShowSidePanel(true);
+        setCompareIds([]);
+        setShowRealCase(false);
+      }
+      return next;
+    });
+  }, []);
+
   const handleSwitchStudio = useCallback(
     (nextId: StudioKind) => {
       setCameraIdx(0);
@@ -1086,6 +1288,8 @@ export function Studio3DWorkspace({
       setXray(false);
       setSliceEnabled(false);
       setCaliperMode(false);
+      setQuizMode(false);
+      setQuizRevealed(false);
       setStudioMenuOpen(false);
       onSwitchStudio(nextId);
     },
@@ -1130,7 +1334,7 @@ export function Studio3DWorkspace({
       if (e.key === ' ') {
         e.preventDefault();
         handleTogglePlay();
-      } else if (k === 'd') {
+      } else if (!quizMode && k === 'd') {
         setManualTimeline(null);
         setAnimateMotion(false);
         setDisplaced((v) => !v);
@@ -1138,13 +1342,13 @@ export function Studio3DWorkspace({
       else if (k === 's') setSliceEnabled((v) => !v);
       else if (k === 'r') restorePeeled();
       else if (k === 'x') setXray((v) => !v);
-      else if (k === 'c') setColorFragments((v) => !v);
-      else if (k === 'n') setShowLabels((v) => !v);
+      else if (!quizMode && k === 'c') setColorFragments((v) => !v);
+      else if (!quizMode && k === 'n') setShowLabels((v) => !v);
       else if (k === 'm') setCaliperMode((v) => !v);
       else if (k === 'p') setShowSidePanel((v) => !v);
-      else if (k === 'v') toggleCompare();
-      else if (e.key === 'ArrowRight') goNext();
-      else if (e.key === 'ArrowLeft') goPrev();
+      else if (!quizMode && k === 'v') toggleCompare();
+      else if (!quizMode && e.key === 'ArrowRight') goNext();
+      else if (!quizMode && e.key === 'ArrowLeft') goPrev();
       else if (e.key === 'Escape') {
         setDrawerOpen(false);
         setShowRealCase(false);
@@ -1156,7 +1360,7 @@ export function Studio3DWorkspace({
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [toggleCompare, goNext, goPrev, restorePeeled, handleTogglePlay]);
+  }, [quizMode, toggleCompare, goNext, goPrev, restorePeeled, handleTogglePlay]);
 
   const copyDictation = () => {
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
@@ -1302,6 +1506,17 @@ export function Studio3DWorkspace({
               aria-label="Toggle X-Ray shader"
             >
               <Scan size={15} />
+            </button>
+
+            <button
+              type="button"
+              className={`v2-s3d-quiz-btn ${quizMode ? 'is-active' : ''}`}
+              onClick={handleToggleQuiz}
+              aria-pressed={quizMode}
+              title={quizMode ? 'Exit Unknown Case Quiz' : 'Start Unknown Case Quiz'}
+            >
+              <ClipboardCheck size={13} />
+              <span>Quiz</span>
             </button>
 
             <button
@@ -1461,7 +1676,7 @@ export function Studio3DWorkspace({
                 xray={xray}
                 colorFragments={colorFragments}
                 showNeighbors={showNeighbors}
-                showLabels={showLabels}
+                showLabels={showLabels && !isQuizMasked}
                 animateMotion={animateMotion}
                 manualTimeline={manualTimeline}
                 sliceEnabled={sliceEnabled}
@@ -1496,7 +1711,7 @@ export function Studio3DWorkspace({
             xray={xray}
             colorFragments={colorFragments}
             showNeighbors={showNeighbors}
-            showLabels={showLabels}
+            showLabels={showLabels && !isQuizMasked}
             animateMotion={animateMotion}
             manualTimeline={manualTimeline}
             onTimelineProgress={setTimelinePos}
@@ -1555,29 +1770,23 @@ export function Studio3DWorkspace({
           </div>
         )}
 
-        {/* Quiet Bottom-Left Focus Switcher (Shoulder Separate vs Together) + Hover/Peel HUD */}
+        {/* Quiet Bottom-Left Focus Switcher (Shoulder / Hip / Knee Meniscus / Wrist) + Hover/Peel HUD */}
         <div className="v2-s3d-hud-bl">
-          {studioDef.id === 'shoulder-instability' && (
+          {focusOptions && (
             <div className="v2-s3d-focus-bar" role="group" aria-label="Anatomical focus">
-              {(
-                [
-                  { id: 'together', label: 'Together' },
-                  { id: 'glenoid', label: 'Glenoid' },
-                  { id: 'humerus', label: 'Humeral Head' },
-                ] as const
-              ).map((opt) => (
+              {focusOptions.map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
                   className={anatomicalFocus === opt.id ? 'is-active' : ''}
-                  onClick={() => handleSelectShoulderFocus(opt.id)}
+                  onClick={() => handleSelectAnatomicalFocus(opt.id)}
                 >
                   {opt.label}
                 </button>
               ))}
             </div>
           )}
-          {isNeuroStudio && (
+          {isGlassBrainStudio && (
             <div className="v2-s3d-focus-bar" role="group" aria-label="Brain interior view">
               {(
                 [
@@ -1609,7 +1818,7 @@ export function Studio3DWorkspace({
               <span>Restore ({peeledIds.size})</span>
             </button>
           )}
-          {hoveredLabel && !caliperMode && (
+          {hoveredLabel && !caliperMode && !isQuizMasked && (
             <div className="v2-s3d-hover-readout">
               {hoveredLabel}
               <span>· Click to peel</span>
@@ -1686,73 +1895,98 @@ export function Studio3DWorkspace({
         )}
       </div>
 
-            {/* Ultra-Low-Profile Bottom Classification Bar */}
-            <footer className={`v2-s3d-dock ${showSidePanel ? '' : 'has-drawer-trigger'}`}>
-              {!showSidePanel && (
-                <div className="v2-s3d-dock-left">
-                  <h1 className="v2-s3d-dock-title">{activeType.title}</h1>
+            {/* Ultra-Low-Profile Bottom Classification Bar (masked during active unrevealed Unknown Case Quiz) */}
+            {isQuizMasked ? (
+              <footer className="v2-s3d-dock is-quiz-masked" role="status" aria-live="polite">
+                <span className="v2-s3d-quiz-mask-dot" aria-hidden="true" />
+                <span className="v2-s3d-quiz-mask-text">
+                  Unknown Case Active · Inspect the 3D specimen and answer in the panel
+                </span>
+              </footer>
+            ) : (
+              <footer className={`v2-s3d-dock ${showSidePanel ? '' : 'has-drawer-trigger'}`}>
+                {!showSidePanel && (
+                  <div className="v2-s3d-dock-left">
+                    <h1 className="v2-s3d-dock-title">{activeType.title}</h1>
+                  </div>
+                )}
+
+                <div className="v2-s3d-type-bar" role="tablist" aria-label="Classification types">
+                  <button
+                    type="button"
+                    className="v2-icon-btn v2-s3d-type-arrow"
+                    onClick={goPrev}
+                    disabled={activeTypeIdx === 0}
+                    aria-label="Previous type"
+                  >
+                    <ChevronLeft size={15} />
+                  </button>
+
+                  <div className="v2-s3d-type-scroll">
+                    {studioDef.types.map((t) => (
+                      <div key={t.id} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={t.id === activeType.id}
+                          className={`v2-s3d-type-btn ${t.id === activeType.id ? 'is-active' : ''}`}
+                          onClick={(e) => {
+                            onSelectType(t.id);
+                            e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                          }}
+                        >
+                          {t.pillLabel}
+                        </button>
+                        {t.dividerAfter && <span className="v2-s3d-type-divider" aria-hidden="true" />}
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    className="v2-icon-btn v2-s3d-type-arrow"
+                    onClick={goNext}
+                    disabled={activeTypeIdx >= studioDef.types.length - 1}
+                    aria-label="Next type"
+                  >
+                    <ChevronRight size={15} />
+                  </button>
                 </div>
-              )}
 
-              <div className="v2-s3d-type-bar" role="tablist" aria-label="Classification types">
-                <button
-                  type="button"
-                  className="v2-icon-btn v2-s3d-type-arrow"
-                  onClick={goPrev}
-                  disabled={activeTypeIdx === 0}
-                  aria-label="Previous type"
-                >
-                  <ChevronLeft size={15} />
-                </button>
-
-                <div className="v2-s3d-type-scroll">
-                  {studioDef.types.map((t) => (
-                    <div key={t.id} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={t.id === activeType.id}
-                        className={`v2-s3d-type-btn ${t.id === activeType.id ? 'is-active' : ''}`}
-                        onClick={(e) => {
-                          onSelectType(t.id);
-                          e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
-                        }}
-                      >
-                        {t.pillLabel}
+                {!showSidePanel && (
+                  <div className="v2-s3d-dock-right">
+                    <Drawer.Trigger asChild>
+                      <button type="button" className="v2-s3d-notes-trigger">
+                        <span>Notes &amp; Dictation</span>
+                        <ChevronUp size={14} />
                       </button>
-                      {t.dividerAfter && <span className="v2-s3d-type-divider" aria-hidden="true" />}
-                    </div>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  className="v2-icon-btn v2-s3d-type-arrow"
-                  onClick={goNext}
-                  disabled={activeTypeIdx >= studioDef.types.length - 1}
-                  aria-label="Next type"
-                >
-                  <ChevronRight size={15} />
-                </button>
-              </div>
-
-              {!showSidePanel && (
-                <div className="v2-s3d-dock-right">
-                  <Drawer.Trigger asChild>
-                    <button type="button" className="v2-s3d-notes-trigger">
-                      <span>Notes &amp; Dictation</span>
-                      <ChevronUp size={14} />
-                    </button>
-                  </Drawer.Trigger>
-                </div>
-              )}
-            </footer>
+                    </Drawer.Trigger>
+                  </div>
+                )}
+              </footer>
+            )}
           </div>
 
-          {/* Persistent Editorial Clinical Teaching Panel (Fellowship-Grade Radiologist Depth) */}
+          {/* Persistent Editorial Clinical Teaching Panel / Board-Style Unknown Case Quiz Drawer */}
           {showSidePanel && (
-            <aside className="v2-s3d-panel" aria-label="Clinical explanation and imaging features">
-              <div className="v2-s3d-panel-tabs" role="tablist">
+            <aside
+              className="v2-s3d-panel"
+              aria-label={quizMode ? 'Board-style unknown case quiz' : 'Clinical explanation and imaging features'}
+            >
+              {quizMode ? (
+                <Studio3DQuizPanel
+                  studioId={studioDef.id}
+                  activeTypeId={activeType.id}
+                  onSelectCaseType={onSelectType}
+                  onRevealChange={setQuizRevealed}
+                  onClose={() => {
+                    setQuizMode(false);
+                    setQuizRevealed(false);
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="v2-s3d-panel-tabs" role="tablist">
                 <div className="v2-vaul-tabs">
                   {(
                     [
@@ -1949,6 +2183,8 @@ export function Studio3DWorkspace({
                   </>
                 )}
               </div>
+                </>
+              )}
             </aside>
           )}
         </div>
