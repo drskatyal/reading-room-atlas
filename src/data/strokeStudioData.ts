@@ -17,7 +17,7 @@ export const STROKE_STUDIO_DEF: Studio3DDefinition = {
   realCaseTitle: 'Clinical Neurovascular Correlation · Code Stroke CT, CTA & DWI MRI',
   audioUrl: '/audio/curriculum/neuro-acute-stroke/slide-01.mp3',
   cameras: [
-    { id: 'anterior34', label: '3/4 Cranial Vascular', pos: [-3.15, 1.35, 3.65], target: [-0.08, 0.08, 0] },
+    { id: 'anterior34', label: '3/4 Cranial Vascular', pos: [-3.05, 1.25, 3.55], target: [-0.08, 0.06, 0.02] },
     { id: 'axial', label: 'Axial CT/DWI Plane', pos: [0, 5.15, 0.35], target: [0, 0.08, -0.02] },
     { id: 'basalWillis', label: 'Basal Circle of Willis', pos: [-0.35, -4.35, 1.45], target: [0, -0.26, 0.06] },
     { id: 'sagittal', label: 'Sagittal Falx & SSS', pos: [-4.85, 0.45, -0.35], target: [0, 0.20, -0.06] },
@@ -66,7 +66,7 @@ export const STROKE_STUDIO_DEF: Studio3DDefinition = {
       kicker: 'CODE STROKE · LARGE VESSEL OCCLUSION',
       title: 'Acute Right M1 MCA Occlusion (ASPECTS)',
       shortSubtitle:
-        'Hyperdense intraluminal right M1 thrombus cast inside an expanded vessel sleeve with distal CTA cutoff and right MCA ASPECTS territory.',
+        'Vivid hyperdense intraluminal right M1 thrombus cast inside a translucent sleeve with ghost-grey distal M2/M3 cutoff and right MCA ASPECTS wedge.',
       definition:
         'Acute thromboembolic occlusion of the horizontal M1 segment of the right middle cerebral artery causing cytotoxic edema across the deep lenticulostriate (caudate, lentiform, internal capsule) and superficial cortical MCA territories (insula + M1–M6) quantified by the 10-point ASPECTS score.',
       onImaging: [
@@ -157,7 +157,7 @@ export const STROKE_STUDIO_DEF: Studio3DDefinition = {
       kicker: 'THUNDERCLAP EMERGENCY · BERRY ANEURYSM',
       title: 'Ruptured AComm Aneurysm & Basal SAH',
       shortSubtitle:
-        'Saccular AComm berry aneurysm dome rupture filling the star-shaped suprasellar & Sylvian cisterns with early temporal horn hydrocephalus.',
+        'Golden-amber AComm berry aneurysm dome with crimson daughter rupture bleb above a translucent star-shaped basal cistern SAH cast.',
       definition:
         'Rupture of a saccular ("berry") aneurysm arising from the Anterior Communicating Artery complex (the single most frequent site of aneurysmal subarachnoid hemorrhage, ~30–35%) flooding the basal subarachnoid cisterns under systemic arterial pressure.',
       onImaging: [
@@ -180,7 +180,7 @@ export const STROKE_STUDIO_DEF: Studio3DDefinition = {
       kicker: 'HYPERTENSIVE BLEED · IVH EXTENSION',
       title: 'Hypertensive Putaminal ICH + IVH',
       shortSubtitle:
-        'Ovoid right putaminal hematoma from ruptured lenticulostriate perforators with medial intraventricular extension and golden edema cuff.',
+        'Ovoid right putaminal hematoma with a vivid crimson intraventricular rupture cast (IVH) inside the translucent dilated right lateral ventricle.',
       definition:
         'Spontaneous deep parenchymal hemorrhage centered in the right putamen / external capsule (~35–50% of hypertensive ICH) caused by lipohyalinosis and Charcot-Bouchard microaneurysm rupture of lateral lenticulostriate arteries arising from the M1 MCA, frequently dissecting medially across the internal capsule into the lateral ventricle.',
       onImaging: [

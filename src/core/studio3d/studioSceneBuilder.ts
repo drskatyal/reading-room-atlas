@@ -1561,6 +1561,9 @@ export function applyStudioMaterialState(
         }
       } else {
         const hasVCol = Boolean(m.userData.hasVertexColors);
+        const isPathologySpotlight =
+          Boolean(part.isPathologyAccent) ||
+          (Boolean(part.isCutoutFragment) && part.brainLayer !== 'right-shell');
         if (kind === 'xray' || kind === 'glass') {
           const nextMat = part.isNeighbor
             ? createGhostedNeighborMaterial()
@@ -1569,6 +1572,15 @@ export function applyStudioMaterialState(
                 hasVCol && !opts.colorFragments && !part.isPathologyAccent
               );
           if (isBrainShell) nextMat.side = THREE.DoubleSide;
+          if (!part.isNeighbor && nextMat instanceof THREE.MeshStandardMaterial) {
+            if (isHovered) {
+              nextMat.emissive.set('#4a3614');
+              nextMat.emissiveIntensity = 0.48;
+            } else if (isPathologySpotlight) {
+              nextMat.emissive.set(part.colorHex);
+              nextMat.emissiveIntensity = 0.16;
+            }
+          }
           m.material = nextMat;
           m.castShadow = !part.isNeighbor;
           m.receiveShadow = !part.isNeighbor;
@@ -1589,8 +1601,16 @@ export function applyStudioMaterialState(
                 ? part.colorHex
                 : part.defaultColorHex
           );
-          oldMat.emissive.set(isHovered ? '#3b2b10' : '#000000');
-          oldMat.emissiveIntensity = isHovered ? 0.45 : 0;
+          if (isHovered) {
+            oldMat.emissive.set('#4a3614');
+            oldMat.emissiveIntensity = 0.48;
+          } else if (isPathologySpotlight) {
+            oldMat.emissive.set(part.colorHex);
+            oldMat.emissiveIntensity = 0.16;
+          } else {
+            oldMat.emissive.set('#000000');
+            oldMat.emissiveIntensity = 0;
+          }
         }
       }
     }

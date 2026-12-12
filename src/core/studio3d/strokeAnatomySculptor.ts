@@ -485,11 +485,11 @@ function buildGlassCranium(scale = 1.0): THREE.BufferGeometry {
   const s = scale;
   const geo = extractSurfaceNets(
     (x, y, z) => cranialVaultSdf(x, y, z, s),
-    [-1.34 * s, -0.72 * s, -1.62 * s],
-    [1.34 * s, 1.36 * s, 1.54 * s],
-    44,
-    38,
-    48
+    [-1.54 * s, -0.92 * s, -1.84 * s],
+    [1.54 * s, 1.58 * s, 1.76 * s],
+    48,
+    40,
+    52
   );
   craniumCache.set(key, geo);
   return geo.clone();
@@ -552,8 +552,8 @@ function buildCranialSutures(scale = 1.0): THREE.BufferGeometry {
   const branches: VesselBranchSpec[] = [
     {
       pts: coronalPts,
-      rStart: 0.019,
-      rEnd: 0.019,
+      rStart: 0.022,
+      rEnd: 0.022,
       tubularSegs: 42,
       radialSegs: 8,
       beadedAmp: 0.16,
@@ -561,8 +561,8 @@ function buildCranialSutures(scale = 1.0): THREE.BufferGeometry {
     },
     {
       pts: lambdoidPts,
-      rStart: 0.019,
-      rEnd: 0.019,
+      rStart: 0.022,
+      rEnd: 0.022,
       tubularSegs: 42,
       radialSegs: 8,
       beadedAmp: 0.16,
@@ -570,8 +570,8 @@ function buildCranialSutures(scale = 1.0): THREE.BufferGeometry {
     },
     {
       pts: sagittalPts,
-      rStart: 0.015,
-      rEnd: 0.015,
+      rStart: 0.017,
+      rEnd: 0.017,
       tubularSegs: 26,
       radialSegs: 8,
       beadedAmp: 0.14,
@@ -600,7 +600,7 @@ function buildTranslucentCerebralHemispheres(
 
   const s = scale;
   const brainSdf: SdfFn = (x, y, z) => {
-    const shiftX = variant === 'sdh-shift' ? 0.06 * s : 0;
+    const shiftX = variant === 'sdh-shift' ? 0.08 * s : 0;
     const sx = x - shiftX;
 
     // Right (-X) and Left (+X) cerebral hemispheres with frontal, parietal, occipital & temporal poles
@@ -667,11 +667,11 @@ function buildTranslucentCerebralHemispheres(
 
   const geo = extractSurfaceNets(
     brainSdf,
-    [-1.22 * s, -0.62 * s, -1.42 * s],
-    [1.22 * s, 1.14 * s, 1.38 * s],
-    46,
-    40,
-    50
+    [-1.44 * s, -0.94 * s, -1.66 * s],
+    [1.52 * s, 1.38 * s, 1.62 * s],
+    48,
+    42,
+    52
   );
   brainCache.set(key, geo);
   return geo.clone();
@@ -688,9 +688,14 @@ function buildFalxCerebri(scale = 1.0, bowedLeft = false): THREE.BufferGeometry 
 
   const s = scale;
   const falxSdf: SdfFn = (x, y, z) => {
-    // Subfalcine shift: falx bows subtly toward patient left (+X) in acute right SDH
-    const bowX = bowedLeft ? 0.08 * s * Math.max(0, 1 - (z * z) / (1.25 * s * s)) * Math.max(0, 1 - ((y - 0.32 * s) ** 2) / (0.65 * s * s)) : 0;
-    const dSlab = Math.abs(x - bowX) - 0.018 * s;
+    // Subfalcine shift: falx bows clearly toward patient left (+X) in acute right SDH
+    const bowX = bowedLeft
+      ? 0.11 *
+        s *
+        Math.max(0, 1 - (z * z) / (1.32 * s * s)) *
+        Math.max(0, 1 - ((y - 0.32 * s) ** 2) / (0.68 * s * s))
+      : 0;
+    const dSlab = Math.abs(x - bowX) - 0.019 * s;
     const dOuter = sdEllipsoid(0, y, z, 0, 0.16 * s, -0.04 * s, 0.50 * s, 0.92 * s, 1.24 * s);
     // Carve smooth inferior crescentic free margin over the corpus callosum
     const dCallosalArch = sdEllipsoid(0, y, z, 0, -0.18 * s, 0.06 * s, 0.50 * s, 0.54 * s, 0.72 * s);
@@ -703,11 +708,11 @@ function buildFalxCerebri(scale = 1.0, bowedLeft = false): THREE.BufferGeometry 
 
   const geo = extractSurfaceNets(
     falxSdf,
-    [-0.14 * s, -0.26 * s, -1.34 * s],
-    [0.20 * s, 1.16 * s, 1.26 * s],
-    14,
-    36,
-    46
+    [-0.22 * s, -0.42 * s, -1.64 * s],
+    [0.33 * s, 1.34 * s, 1.56 * s],
+    18,
+    40,
+    50
   );
   falxCache.set(key, geo);
   return geo.clone();
@@ -717,7 +722,7 @@ function buildFalxCerebri(scale = 1.0, bowedLeft = false): THREE.BufferGeometry 
 // 4. Paired C-Shaped Lateral Ventricles + Midline Third Ventricle
 // ============================================================================
 
-type VentricleVariant = 'normal' | 'sdh-shift' | 'sah-hydro' | 'ich-compress';
+type VentricleVariant = 'normal' | 'sdh-shift' | 'sah-hydro' | 'ich-dilated';
 
 function buildLateralVentricles(
   scale = 1.0,
@@ -729,19 +734,19 @@ function buildLateralVentricles(
 
   const s = scale;
   const ventSdf: SdfFn = (x, y, z) => {
-    const shiftX = variant === 'sdh-shift' ? 0.09 * s : 0;
-    const hydroScale = variant === 'sah-hydro' ? 1.38 : 1.0;
+    const shiftX = variant === 'sdh-shift' ? 0.14 * s : 0;
+    const hydroScale = variant === 'sah-hydro' ? 1.44 : 1.0;
 
     const sideVent = (side: number): number => {
       const isRight = side < 0;
-      // Right lateral ventricle compressed in SDH or ICH
+      // Right lateral ventricle compressed in SDH, dilated (translucent) around IVH cast in ICH
       const rScale =
         isRight && variant === 'sdh-shift'
-          ? 0.58
-          : isRight && variant === 'ich-compress'
-            ? 0.74
+          ? 0.50
+          : isRight && variant === 'ich-dilated'
+            ? 1.22
             : !isRight && variant === 'sdh-shift'
-              ? 1.15
+              ? 1.20
               : 1.0;
       const sx = x - shiftX;
 
@@ -841,11 +846,11 @@ function buildLateralVentricles(
 
   const geo = extractSurfaceNets(
     ventSdf,
-    [-0.58 * s, -0.38 * s, -0.80 * s],
-    [0.64 * s, 0.38 * s, 0.68 * s],
-    34,
-    28,
-    38
+    [-0.78 * s, -0.50 * s, -1.04 * s],
+    [0.92 * s, 0.50 * s, 0.94 * s],
+    38,
+    30,
+    44
   );
   ventricleCache.set(key, geo);
   return geo.clone();
@@ -890,11 +895,11 @@ function buildBasalGangliaAndThalamus(scale = 1.0): THREE.BufferGeometry {
 
   const geo = extractSurfaceNets(
     bgSdf,
-    [-0.58 * s, -0.26 * s, -0.46 * s],
-    [0.58 * s, 0.28 * s, 0.56 * s],
-    36,
-    24,
-    34
+    [-0.74 * s, -0.38 * s, -0.64 * s],
+    [0.74 * s, 0.40 * s, 0.72 * s],
+    38,
+    28,
+    38
   );
   basalGangliaCache.set(scale, geo);
   return geo.clone();
@@ -1123,37 +1128,37 @@ function buildRightDistalMcaBranches(scale = 1.0): THREE.BufferGeometry {
   const branches: VesselBranchSpec[] = [
     {
       pts: [
-        [-0.62, -0.22, 0.12],
+        [-0.62, -0.22, 0.13],
         [-0.74, -0.04, 0.24],
         [-0.80, 0.20, 0.34],
         [-0.72, 0.44, 0.26],
       ],
-      rStart: 0.020,
-      rEnd: 0.010,
+      rStart: 0.019,
+      rEnd: 0.009,
       tubularSegs: 16,
       radialSegs: 10,
     },
     {
       pts: [
-        [-0.62, -0.22, 0.12],
+        [-0.62, -0.22, 0.13],
         [-0.78, -0.02, 0.06],
         [-0.86, 0.26, -0.02],
         [-0.74, 0.54, -0.10],
       ],
-      rStart: 0.019,
-      rEnd: 0.010,
+      rStart: 0.018,
+      rEnd: 0.009,
       tubularSegs: 16,
       radialSegs: 10,
     },
     {
       pts: [
-        [-0.62, -0.22, 0.12],
+        [-0.62, -0.22, 0.13],
         [-0.78, -0.14, -0.08],
         [-0.84, 0.04, -0.34],
         [-0.72, 0.22, -0.56],
       ],
-      rStart: 0.019,
-      rEnd: 0.010,
+      rStart: 0.018,
+      rEnd: 0.009,
       tubularSegs: 16,
       radialSegs: 10,
     },
@@ -1263,11 +1268,11 @@ function buildMcaM1Parts(scale = 1.0): {
       {
         pts: [
           [-0.22, -0.30, 0.14],
-          [-0.42, -0.27, 0.15],
-          [-0.62, -0.22, 0.12],
+          [-0.42, -0.27, 0.16],
+          [-0.62, -0.22, 0.13],
         ],
-        rStart: 0.062,
-        rEnd: 0.056,
+        rStart: 0.078,
+        rEnd: 0.072,
         tubularSegs: 18,
         radialSegs: 16,
       },
@@ -1279,19 +1284,19 @@ function buildMcaM1Parts(scale = 1.0): {
   const kThrombus = `m1-thrombus:${s.toFixed(3)}`;
   let m1Thrombus = pathologyCache.get(kThrombus);
   if (!m1Thrombus) {
-    // Hyperdense crimson M1 thrombus cast strictly INSIDE the expanded M1 sleeve (radius ~0.68x sleeve!)
+    // Unmistakable hyperdense M1 thrombus cast seated STRICTLY INSIDE the translucent M1 sleeve
     m1Thrombus = buildTaperedBranch(
       {
         pts: [
-          [-0.25, -0.295, 0.142],
-          [-0.42, -0.27, 0.15],
-          [-0.59, -0.228, 0.124],
+          [-0.245, -0.296, 0.143],
+          [-0.42, -0.27, 0.158],
+          [-0.595, -0.226, 0.128],
         ],
-        rStart: 0.039,
-        rEnd: 0.035,
+        rStart: 0.056,
+        rEnd: 0.050,
         tubularSegs: 18,
         radialSegs: 14,
-        beadedAmp: 0.08,
+        beadedAmp: 0.09,
         beadedFreq: 6,
       },
       s
@@ -1302,24 +1307,24 @@ function buildMcaM1Parts(scale = 1.0): {
   const kWedge = `m1-aspects-wedge:${s.toFixed(3)}`;
   let aspectsWedge = pathologyCache.get(kWedge);
   if (!aspectsWedge) {
-    // Right MCA ASPECTS vascular territory (M1–M6 lateral wedge + insular/lentiform core)
+    // Sleek Right MCA ASPECTS vascular territory positioned posterior-superior so it NEVER obscures the front-facing M1 clot!
     const wedgeSdf: SdfFn = (x, y, z) => {
-      const dOuter = sdEllipsoid(x, y, z, -0.68 * s, 0.14 * s, 0.08 * s, 0.34 * s, 0.46 * s, 0.54 * s);
-      // Taper medially toward right basal ganglia / lentiform nucleus
-      const dCore = sdEllipsoid(x, y, z, -0.44 * s, 0.02 * s, 0.10 * s, 0.18 * s, 0.22 * s, 0.28 * s);
-      let d = smin(dOuter, dCore, 0.10 * s);
-      // Trim inside right brain contour so it sits authentically within right MCA territory
-      const dBrainClip = sdEllipsoid(x, y, z, -0.48 * s, 0.20 * s, -0.02 * s, 0.52 * s, 0.72 * s, 1.16 * s);
+      const dOuter = sdEllipsoid(x, y, z, -0.66 * s, 0.28 * s, -0.14 * s, 0.28 * s, 0.34 * s, 0.44 * s);
+      // Trim inferiorly above the M1 horizontal trunk & anteriorly behind the front camera sightline
+      let d = smax(dOuter, -0.02 * s - y, 0.05 * s);
+      d = smax(d, z - 0.24 * s, 0.06 * s);
+      // Trim inside right cerebral hemisphere contour
+      const dBrainClip = sdEllipsoid(x, y, z, -0.48 * s, 0.20 * s, -0.02 * s, 0.50 * s, 0.70 * s, 1.14 * s);
       d = smax(d, dBrainClip, 0.05 * s);
       return d;
     };
     aspectsWedge = extractSurfaceNets(
       wedgeSdf,
-      [-1.08 * s, -0.36 * s, -0.54 * s],
-      [-0.20 * s, 0.68 * s, 0.70 * s],
+      [-1.18 * s, -0.26 * s, -0.84 * s],
+      [-0.14 * s, 0.86 * s, 0.48 * s],
       30,
       30,
-      32
+      34
     );
     pathologyCache.set(kWedge, aspectsWedge);
   }
@@ -1327,14 +1332,14 @@ function buildMcaM1Parts(scale = 1.0): {
   const kRibbon = `m1-insular-ribbon:${s.toFixed(3)}`;
   let insularRibbon = pathologyCache.get(kRibbon);
   if (!insularRibbon) {
-    // Classic ASPECTS "Insular Ribbon Sign" — curved cortical ribbon lateral to lentiform nucleus
+    // Sleek ASPECTS "Insular Ribbon Sign" tucked anatomically in the posterior-lateral insula (clear of M1 sightline)
     const ribbonSdf: SdfFn = (x, y, z) =>
-      sdEllipsoid(x, y, z, -0.58 * s, 0.02 * s, 0.12 * s, 0.065 * s, 0.22 * s, 0.34 * s);
+      sdEllipsoid(x, y, z, -0.58 * s, 0.08 * s, -0.08 * s, 0.055 * s, 0.18 * s, 0.24 * s);
     insularRibbon = extractSurfaceNets(
       ribbonSdf,
-      [-0.72 * s, -0.26 * s, -0.28 * s],
-      [-0.44 * s, 0.30 * s, 0.52 * s],
-      18,
+      [-0.80 * s, -0.26 * s, -0.48 * s],
+      [-0.36 * s, 0.42 * s, 0.32 * s],
+      20,
       24,
       28
     );
@@ -1359,9 +1364,9 @@ function buildWatershedParts(scale = 1.0): {
   const kPlaque = `ws-plaque:${s.toFixed(3)}`;
   let icaPlaque = pathologyCache.get(kPlaque);
   if (!icaPlaque) {
-    // Asymmetric eccentric calcified/lipid plaque collar encasing the proximal right ICA pinch
+    // High-grade focal atherosclerotic stenosis collar encasing the proximal right ICA pinch
     const plaqueSdf: SdfFn = (x, y, z) => {
-      const dOuter = sdEllipsoid(x, y, z, -0.23 * s, -0.61 * s, 0.12 * s, 0.088 * s, 0.115 * s, 0.092 * s);
+      const dOuter = sdEllipsoid(x, y, z, -0.23 * s, -0.61 * s, 0.12 * s, 0.102 * s, 0.128 * s, 0.104 * s);
       const dLumen = sdTaperedCapsule(
         x,
         y,
@@ -1372,18 +1377,18 @@ function buildWatershedParts(scale = 1.0): {
         -0.21 * s,
         -0.48 * s,
         0.20 * s,
-        0.024 * s,
-        0.024 * s
+        0.022 * s,
+        0.022 * s
       );
       return smax(dOuter, -dLumen, 0.012 * s);
     };
     icaPlaque = extractSurfaceNets(
       plaqueSdf,
-      [-0.36 * s, -0.76 * s, -0.02 * s],
-      [-0.10 * s, -0.46 * s, 0.26 * s],
-      20,
-      22,
-      20
+      [-0.44 * s, -0.86 * s, -0.10 * s],
+      [-0.02 * s, -0.36 * s, 0.34 * s],
+      24,
+      26,
+      24
     );
     pathologyCache.set(kPlaque, icaPlaque);
   }
@@ -1391,29 +1396,30 @@ function buildWatershedParts(scale = 1.0): {
   const kPearls = `ws-pearls:${s.toFixed(3)}`;
   let stringOfPearls = pathologyCache.get(kPearls);
   if (!stringOfPearls) {
-    // Classic Internal Borderzone "String of Pearls" chain along right centrum semiovale / corona radiata
+    // Distinct 6-bead Internal Borderzone "String of Pearls" chain along right centrum semiovale / corona radiata
     const centers: Array<[number, number, number, number]> = [
-      [-0.36, 0.42, 0.46, 0.095],
-      [-0.41, 0.50, 0.23, 0.105],
-      [-0.43, 0.54, -0.02, 0.102],
-      [-0.42, 0.50, -0.27, 0.108],
-      [-0.37, 0.40, -0.50, 0.096],
+      [-0.35, 0.40, 0.56, 0.092],
+      [-0.40, 0.48, 0.34, 0.102],
+      [-0.43, 0.54, 0.11, 0.106],
+      [-0.43, 0.54, -0.13, 0.106],
+      [-0.41, 0.48, -0.36, 0.102],
+      [-0.36, 0.38, -0.58, 0.094],
     ];
     const pearlsSdf: SdfFn = (x, y, z) => {
       let d = 1e6;
       for (const [cx, cy, cz, r] of centers) {
-        const dp = sdEllipsoid(x, y, z, cx * s, cy * s, cz * s, r * s * 0.92, r * s * 0.88, r * s * 1.15);
-        d = smin(d, dp, 0.03 * s);
+        const dp = sdEllipsoid(x, y, z, cx * s, cy * s, cz * s, r * s * 0.94, r * s * 0.90, r * s * 1.02);
+        d = smin(d, dp, 0.016 * s);
       }
       return d;
     };
     stringOfPearls = extractSurfaceNets(
       pearlsSdf,
-      [-0.62 * s, 0.24 * s, -0.68 * s],
-      [-0.20 * s, 0.72 * s, 0.64 * s],
-      26,
-      26,
-      44
+      [-0.72 * s, 0.10 * s, -0.92 * s],
+      [-0.08 * s, 0.84 * s, 0.90 * s],
+      28,
+      28,
+      52
     );
     pathologyCache.set(kPearls, stringOfPearls);
   }
@@ -1429,11 +1435,11 @@ function buildWatershedParts(scale = 1.0): {
     };
     corticalBorderzone = extractSurfaceNets(
       cortSdf,
-      [-0.70 * s, 0.12 * s, -1.08 * s],
-      [-0.22 * s, 0.76 * s, 0.98 * s],
-      24,
+      [-0.82 * s, -0.04 * s, -1.26 * s],
+      [-0.10 * s, 0.90 * s, 1.16 * s],
       26,
-      44
+      28,
+      48
     );
     pathologyCache.set(kCort, corticalBorderzone);
   }
@@ -1472,11 +1478,11 @@ function buildEdhParts(scale = 1.0): {
     };
     biconvexMass = extractSurfaceNets(
       edhSdf,
-      [-1.24 * s, -0.28 * s, -0.68 * s],
-      [-0.60 * s, 0.76 * s, 0.36 * s],
-      30,
-      34,
-      36
+      [-1.38 * s, -0.44 * s, -0.82 * s],
+      [-0.44 * s, 0.92 * s, 0.49 * s],
+      32,
+      36,
+      38
     );
     pathologyCache.set(kMass, biconvexMass);
   }
@@ -1484,29 +1490,29 @@ function buildEdhParts(scale = 1.0): {
   const kMma = `edh-mma:${s.toFixed(3)}`;
   let tornMma = pathologyCache.get(kMma);
   if (!tornMma) {
-    // Torn right Middle Meningeal Artery rising from skull base foramen spinosum along inner temporal squama
+    // Bright lacerated right Middle Meningeal Artery rising from foramen spinosum along anteroinferior EDH border
     tornMma = buildVesselTree(
       [
         {
           pts: [
             [-0.58, -0.54, 0.02],
-            [-0.86, -0.34, 0.06],
-            [-1.04, -0.06, 0.02],
-            [-1.07, 0.22, -0.10],
+            [-0.86, -0.34, 0.08],
+            [-1.06, -0.06, 0.06],
+            [-1.09, 0.22, -0.08],
           ],
-          rStart: 0.024,
-          rEnd: 0.017,
+          rStart: 0.027,
+          rEnd: 0.019,
           tubularSegs: 20,
           radialSegs: 10,
         },
         {
           pts: [
-            [-1.04, -0.06, 0.02],
-            [-1.05, 0.14, -0.28],
-            [-0.98, 0.36, -0.44],
+            [-1.06, -0.06, 0.06],
+            [-1.07, 0.14, -0.26],
+            [-0.99, 0.36, -0.44],
           ],
-          rStart: 0.016,
-          rEnd: 0.011,
+          rStart: 0.019,
+          rEnd: 0.013,
           tubularSegs: 14,
           radialSegs: 8,
         },
@@ -1528,11 +1534,11 @@ function buildEdhParts(scale = 1.0): {
     };
     calvarialWindow = extractSurfaceNets(
       winSdf,
-      [-1.28 * s, -0.20 * s, -0.62 * s],
-      [-0.78 * s, 0.68 * s, 0.30 * s],
-      24,
-      30,
-      30
+      [-1.40 * s, -0.34 * s, -0.74 * s],
+      [-0.50 * s, 0.82 * s, 0.42 * s],
+      28,
+      32,
+      32
     );
     pathologyCache.set(kWindow, calvarialWindow);
   }
@@ -1540,7 +1546,7 @@ function buildEdhParts(scale = 1.0): {
   const kFrac = `edh-fracture-line:${s.toFixed(3)}`;
   let fractureLine = pathologyCache.get(kFrac);
   if (!fractureLine) {
-    // Crisp linear temporal bone fracture hairline projected cleanly to 1.014x vault surface (zero z-fighting)
+    // Crisp golden-amber linear temporal bone fracture hairline projected cleanly to 1.015x vault surface
     const projectVault = (x: number, y: number, z: number): [number, number, number] => {
       let px = x;
       let py = y;
@@ -1552,7 +1558,7 @@ function buildEdhParts(scale = 1.0): {
         py -= gy * f;
         pz -= gz * f;
       }
-      return [px * 1.014, py * 1.014, pz * 1.014];
+      return [px * 1.015, py * 1.015, pz * 1.015];
     };
     const fracPts: Array<[number, number, number]> = [];
     for (let i = 0; i <= 10; i++) {
@@ -1565,8 +1571,8 @@ function buildEdhParts(scale = 1.0): {
       [
         {
           pts: fracPts,
-          rStart: 0.011,
-          rEnd: 0.011,
+          rStart: 0.014,
+          rEnd: 0.014,
           tubularSegs: 28,
           radialSegs: 8,
         },
@@ -1594,30 +1600,30 @@ function buildSdhParts(scale = 1.0): {
   let crescentLayer = pathologyCache.get(kCrescent);
   if (!crescentLayer) {
     // Sweeping concavo-convex venous crescent draping right frontal -> parietal -> occipital convexity
-    // Crosses BOTH Coronal & Lambdoid Sutures, stops cleanly at Midline Falx Cerebri!
+    // Unmistakably CROSSES BOTH Coronal & Lambdoid Sutures, stops cleanly at Midline Falx Cerebri!
     const sdhSdf: SdfFn = (x, y, z) => {
-      const dOuter = cranialVaultSdf(x, y, z, s) + 0.025 * s;
-      // Inner concave face offset inward along the right convexity (crescent thickness ~0.14 units max)
-      const dInner = sdEllipsoid(x, y, z, -0.02 * s, 0.12 * s, -0.04 * s, 1.00 * s, 0.90 * s, 1.28 * s);
+      const dOuter = cranialVaultSdf(x, y, z, s) + 0.022 * s;
+      // Inner concave face offset inward along the right convexity (crescent thickness ~0.15 units max)
+      const dInner = sdEllipsoid(x, y, z, -0.02 * s, 0.12 * s, -0.04 * s, 0.99 * s, 0.89 * s, 1.27 * s);
       let d = smax(dOuter, -dInner, 0.04 * s);
-      // Restrict cleanly to right hemisphere (-X), stopping dead at midline falx (x <= -0.06)
-      const falxStop = x + 0.06 * s;
-      d = smax(d, falxStop, 0.05 * s);
+      // Restrict cleanly to right hemisphere (-X), stopping dead at midline falx (x <= -0.055)
+      const falxStop = x + 0.055 * s;
+      d = smax(d, falxStop, 0.045 * s);
       // Trim gracefully above tentorial / temporal floor
       const floorCut = -0.32 * s - y;
       d = smax(d, floorCut, 0.06 * s);
-      // Front-to-back extent spans frontal pole (+1.08) across both sutures to occipital pole (-1.12)
-      const zExt = sdEllipsoid(x, y, z, -0.68 * s, 0.28 * s, -0.02 * s, 0.68 * s, 0.88 * s, 1.18 * s);
+      // Front-to-back extent sweeps boldly from frontal pole (+1.14) across both sutures to occipital pole (-1.18)
+      const zExt = sdEllipsoid(x, y, z, -0.68 * s, 0.28 * s, -0.02 * s, 0.72 * s, 0.92 * s, 1.24 * s);
       d = smax(d, zExt, 0.06 * s);
       return d;
     };
     crescentLayer = extractSurfaceNets(
       sdhSdf,
-      [-1.24 * s, -0.44 * s, -1.32 * s],
-      [0.02 * s, 1.24 * s, 1.26 * s],
-      34,
+      [-1.42 * s, -0.60 * s, -1.52 * s],
+      [0.22 * s, 1.46 * s, 1.48 * s],
       38,
-      46
+      42,
+      50
     );
     pathologyCache.set(kCrescent, crescentLayer);
   }
@@ -1634,8 +1640,8 @@ function buildSdhParts(scale = 1.0): {
             [-0.14, 0.98, 0.30],
             [-0.02, 1.06, 0.24],
           ],
-          rStart: 0.018,
-          rEnd: 0.014,
+          rStart: 0.022,
+          rEnd: 0.016,
           tubularSegs: 12,
           radialSegs: 8,
         },
@@ -1645,8 +1651,8 @@ function buildSdhParts(scale = 1.0): {
             [-0.16, 0.98, -0.22],
             [-0.02, 1.03, -0.28],
           ],
-          rStart: 0.019,
-          rEnd: 0.015,
+          rStart: 0.023,
+          rEnd: 0.017,
           tubularSegs: 12,
           radialSegs: 8,
         },
@@ -1656,8 +1662,8 @@ function buildSdhParts(scale = 1.0): {
             [-0.14, 0.82, -0.72],
             [-0.02, 0.86, -0.76],
           ],
-          rStart: 0.017,
-          rEnd: 0.013,
+          rStart: 0.021,
+          rEnd: 0.015,
           tubularSegs: 12,
           radialSegs: 8,
         },
@@ -1683,23 +1689,31 @@ function buildSahParts(scale = 1.0): {
   const kBase = `sah-aneurysm-base:${s.toFixed(3)}`;
   let aneurysmNeckBase = pathologyCache.get(kBase);
   if (!aneurysmNeckBase) {
-    // Saccular berry aneurysm projecting anterosuperiorly from AComm ([0, -0.26, 0.35])
+    // Complete unmistakable plump saccular berry aneurysm dome projecting anterosuperiorly off AComm ([0, -0.26, 0.35])
     const baseSdf: SdfFn = (x, y, z) => {
-      const dNeck = sdTaperedCapsule(x, y, z, 0, -0.26 * s, 0.35 * s, 0.01 * s, -0.19 * s, 0.43 * s, 0.036 * s, 0.075 * s);
-      const dSac = sdEllipsoid(x, y, z, 0.01 * s, -0.16 * s, 0.46 * s, 0.095 * s, 0.105 * s, 0.110 * s);
-      let d = smin(dNeck, dSac, 0.03 * s);
-      // Slice anterior-superior tip for the lifted rupture cap
-      const cut = (y + 0.14 * s) * 0.65 + (z - 0.50 * s) * 0.76;
-      d = smax(d, cut, 0.015 * s);
-      return d;
+      const dNeck = sdTaperedCapsule(
+        x,
+        y,
+        z,
+        0,
+        -0.26 * s,
+        0.35 * s,
+        0.01 * s,
+        -0.17 * s,
+        0.43 * s,
+        0.036 * s,
+        0.088 * s
+      );
+      const dSac = sdEllipsoid(x, y, z, 0.01 * s, -0.10 * s, 0.50 * s, 0.128 * s, 0.136 * s, 0.138 * s);
+      return smin(dNeck, dSac, 0.034 * s);
     };
     aneurysmNeckBase = extractSurfaceNets(
       baseSdf,
-      [-0.14 * s, -0.34 * s, 0.28 * s],
-      [0.16 * s, -0.02 * s, 0.62 * s],
-      22,
-      22,
-      22
+      [-0.28 * s, -0.46 * s, 0.16 * s],
+      [0.30 * s, 0.20 * s, 0.80 * s],
+      28,
+      28,
+      28
     );
     pathologyCache.set(kBase, aneurysmNeckBase);
   }
@@ -1707,22 +1721,31 @@ function buildSahParts(scale = 1.0): {
   const kCap = `sah-rupture-cap:${s.toFixed(3)}`;
   let aneurysmRuptureCap = pathologyCache.get(kCap);
   if (!aneurysmRuptureCap) {
-    // Compact lifted dome rupture bleb ("daughter Murphy tit")
+    // Distinct sharp crimson daughter rupture bleb ("Murphy tit") projecting anterosuperiorly off the golden dome apex
     const capSdf: SdfFn = (x, y, z) => {
-      const dSac = sdEllipsoid(x, y, z, 0.01 * s, -0.16 * s, 0.46 * s, 0.098 * s, 0.108 * s, 0.112 * s);
-      const dBleb = sdSphere(x, y, z, 0.02 * s, -0.08 * s, 0.55 * s, 0.044 * s);
-      let d = smin(dSac, dBleb, 0.022 * s);
-      const cut = -((y + 0.14 * s) * 0.65 + (z - 0.50 * s) * 0.76);
-      d = smax(d, cut, 0.015 * s);
-      return d;
+      const dCollar = sdTaperedCapsule(
+        x,
+        y,
+        z,
+        0.014 * s,
+        -0.015 * s,
+        0.575 * s,
+        0.022 * s,
+        0.048 * s,
+        0.635 * s,
+        0.046 * s,
+        0.036 * s
+      );
+      const dTip = sdSphere(x, y, z, 0.024 * s, 0.056 * s, 0.642 * s, 0.046 * s);
+      return smin(dCollar, dTip, 0.020 * s);
     };
     aneurysmRuptureCap = extractSurfaceNets(
       capSdf,
-      [-0.14 * s, -0.26 * s, 0.36 * s],
-      [0.16 * s, 0.02 * s, 0.64 * s],
-      20,
-      20,
-      20
+      [-0.18 * s, -0.20 * s, 0.40 * s],
+      [0.22 * s, 0.24 * s, 0.82 * s],
+      24,
+      24,
+      24
     );
     pathologyCache.set(kCap, aneurysmRuptureCap);
   }
@@ -1730,37 +1753,37 @@ function buildSahParts(scale = 1.0): {
   const kStar = `sah-star-cisterns:${s.toFixed(3)}`;
   let basalCisternStar = pathologyCache.get(kStar);
   if (!basalCisternStar) {
-    // Pathognomonic 5-pointed star-shaped ("Pentagram of Death") blood filling suprasellar,
-    // anterior interhemispheric, bilateral Sylvian, and perimesencephalic/interpeduncular cisterns!
+    // Crisp, bold 5-pointed star-shaped ("Pentagram") translucent crimson SAH sheet radiating cleanly
+    // into the anterior interhemispheric fissure, bilateral Sylvian fissures, and perimesencephalic cisterns!
     const starSdf: SdfFn = (x, y, z) => {
-      // Central suprasellar / pentagon cistern sheet
-      const dCenter = sdEllipsoid(x, y, z, 0, -0.32 * s, 0.12 * s, 0.24 * s, 0.075 * s, 0.26 * s);
-      // Anterior interhemispheric limb (blood tracking forward from AComm rupture)
-      const dAntLimb = sdTaperedCapsule(x, y, z, 0, -0.30 * s, 0.18 * s, 0, -0.22 * s, 0.76 * s, 0.075 * s, 0.036 * s);
-      // Right & Left Sylvian fissure limbs sweeping laterally around M1 trunks
-      const dRightSyl = sdTaperedCapsule(x, y, z, -0.14 * s, -0.31 * s, 0.14 * s, -0.74 * s, -0.16 * s, 0.16 * s, 0.078 * s, 0.042 * s);
-      const dLeftSyl = sdTaperedCapsule(x, y, z, 0.14 * s, -0.31 * s, 0.14 * s, 0.74 * s, -0.16 * s, 0.16 * s, 0.078 * s, 0.042 * s);
-      // Right & Left Ambient / Crural perimesencephalic limbs sweeping posteriorly around midbrain
-      const dRightAmb = sdTaperedCapsule(x, y, z, -0.10 * s, -0.33 * s, 0.02 * s, -0.32 * s, -0.30 * s, -0.44 * s, 0.068 * s, 0.038 * s);
-      const dLeftAmb = sdTaperedCapsule(x, y, z, 0.10 * s, -0.33 * s, 0.02 * s, 0.32 * s, -0.30 * s, -0.44 * s, 0.068 * s, 0.038 * s);
+      // Central suprasellar pentagon sheet seated cleanly below the golden AComm aneurysm dome
+      const dCenter = sdEllipsoid(x, y, z, 0, -0.34 * s, 0.10 * s, 0.27 * s, 0.062 * s, 0.28 * s);
+      // Ray 1: Anterior interhemispheric limb
+      const dAntLimb = sdTaperedCapsule(x, y, z, 0, -0.33 * s, 0.20 * s, 0, -0.24 * s, 0.85 * s, 0.080 * s, 0.036 * s);
+      // Ray 2 & 3: Bilateral Sylvian fissure limbs sweeping cleanly outward around M1 trunks
+      const dRightSyl = sdTaperedCapsule(x, y, z, -0.14 * s, -0.33 * s, 0.14 * s, -0.86 * s, -0.17 * s, 0.16 * s, 0.086 * s, 0.042 * s);
+      const dLeftSyl = sdTaperedCapsule(x, y, z, 0.14 * s, -0.33 * s, 0.14 * s, 0.86 * s, -0.17 * s, 0.16 * s, 0.086 * s, 0.042 * s);
+      // Ray 4 & 5: Bilateral Ambient / Perimesencephalic limbs wrapping midbrain posteriorly
+      const dRightAmb = sdTaperedCapsule(x, y, z, -0.10 * s, -0.35 * s, 0.00, -0.42 * s, -0.31 * s, -0.52 * s, 0.072 * s, 0.036 * s);
+      const dLeftAmb = sdTaperedCapsule(x, y, z, 0.10 * s, -0.35 * s, 0.00, 0.42 * s, -0.31 * s, -0.52 * s, 0.072 * s, 0.036 * s);
       // Interpeduncular cistern pocket
-      const dInterped = sdEllipsoid(x, y, z, 0, -0.35 * s, -0.12 * s, 0.12 * s, 0.065 * s, 0.12 * s);
+      const dInterped = sdEllipsoid(x, y, z, 0, -0.36 * s, -0.12 * s, 0.13 * s, 0.058 * s, 0.13 * s);
 
-      let d = smin(dCenter, dAntLimb, 0.07 * s);
-      d = smin(d, dRightSyl, 0.07 * s);
-      d = smin(d, dLeftSyl, 0.07 * s);
-      d = smin(d, dRightAmb, 0.06 * s);
-      d = smin(d, dLeftAmb, 0.06 * s);
-      d = smin(d, dInterped, 0.05 * s);
+      let d = smin(dCenter, dAntLimb, 0.065 * s);
+      d = smin(d, dRightSyl, 0.065 * s);
+      d = smin(d, dLeftSyl, 0.065 * s);
+      d = smin(d, dRightAmb, 0.060 * s);
+      d = smin(d, dLeftAmb, 0.060 * s);
+      d = smin(d, dInterped, 0.050 * s);
       return d;
     };
     basalCisternStar = extractSurfaceNets(
       starSdf,
-      [-0.86 * s, -0.46 * s, -0.56 * s],
-      [0.86 * s, -0.06 * s, 0.88 * s],
-      40,
-      20,
-      38
+      [-1.20 * s, -0.58 * s, -0.84 * s],
+      [1.20 * s, 0.04 * s, 1.18 * s],
+      48,
+      24,
+      46
     );
     pathologyCache.set(kStar, basalCisternStar);
   }
@@ -1791,11 +1814,11 @@ function buildIchParts(scale = 1.0): {
     };
     putaminalCore = extractSurfaceNets(
       coreSdf,
-      [-0.68 * s, -0.32 * s, -0.28 * s],
-      [-0.12 * s, 0.30 * s, 0.44 * s],
-      28,
-      28,
-      30
+      [-0.82 * s, -0.44 * s, -0.42 * s],
+      [0.00, 0.42 * s, 0.58 * s],
+      30,
+      30,
+      32
     );
     pathologyCache.set(kCore, putaminalCore);
   }
@@ -1803,7 +1826,7 @@ function buildIchParts(scale = 1.0): {
   const kIvh = `ich-ivh:${s.toFixed(3)}`;
   let ivhCast = pathologyCache.get(kIvh);
   if (!ivhCast) {
-    // Medial rupture tract across internal capsule + intraventricular blood cast in right lateral ventricle
+    // Medial rupture tract across internal capsule + clear crimson IVH cast inside translucent dilated right lateral ventricle
     const ivhSdf: SdfFn = (x, y, z) => {
       const dTract = sdTaperedCapsule(
         x,
@@ -1813,36 +1836,36 @@ function buildIchParts(scale = 1.0): {
         0.04 * s,
         0.10 * s,
         -0.11 * s,
-        0.15 * s,
         0.16 * s,
-        0.075 * s,
-        0.056 * s
+        0.16 * s,
+        0.078 * s,
+        0.060 * s
       );
       const dFrontHorn = sdTaperedCapsule(
         x,
         y,
         z,
         -0.09 * s,
-        0.16 * s,
-        0.16 * s,
-        -0.16 * s,
-        0.13 * s,
-        0.46 * s,
-        0.054 * s,
-        0.042 * s
+        0.17 * s,
+        0.18 * s,
+        -0.17 * s,
+        0.14 * s,
+        0.48 * s,
+        0.058 * s,
+        0.046 * s
       );
       const dBodyCast = sdTaperedCapsule(
         x,
         y,
         z,
         -0.09 * s,
-        0.16 * s,
-        0.16 * s,
+        0.17 * s,
+        0.18 * s,
         -0.15 * s,
-        0.16 * s,
+        0.17 * s,
         -0.28 * s,
-        0.054 * s,
-        0.056 * s
+        0.058 * s,
+        0.060 * s
       );
       // Dependent blood-CSF layering in posterior right occipital horn!
       const dOccipPool = sdTaperedCapsule(
@@ -1850,13 +1873,13 @@ function buildIchParts(scale = 1.0): {
         y,
         z,
         -0.15 * s,
-        0.14 * s,
+        0.16 * s,
         -0.28 * s,
         -0.21 * s,
-        0.07 * s,
-        -0.58 * s,
-        0.054 * s,
-        0.032 * s
+        0.08 * s,
+        -0.60 * s,
+        0.058 * s,
+        0.036 * s
       );
       let d = smin(dTract, dFrontHorn, 0.04 * s);
       d = smin(d, dBodyCast, 0.04 * s);
@@ -1865,11 +1888,11 @@ function buildIchParts(scale = 1.0): {
     };
     ivhCast = extractSurfaceNets(
       ivhSdf,
-      [-0.40 * s, -0.06 * s, -0.68 * s],
-      [0.02 * s, 0.28 * s, 0.56 * s],
+      [-0.52 * s, -0.16 * s, -0.84 * s],
+      [0.14 * s, 0.40 * s, 0.72 * s],
+      26,
       24,
-      22,
-      36
+      38
     );
     pathologyCache.set(kIvh, ivhCast);
   }
@@ -1877,16 +1900,16 @@ function buildIchParts(scale = 1.0): {
   const kEdema = `ich-edema:${s.toFixed(3)}`;
   let edemaCuff = pathologyCache.get(kEdema);
   if (!edemaCuff) {
-    // Golden-amber perihematomal edema cuff cradling the putaminal hematoma
+    // Warm golden translucent perihematomal edema cuff cradling the putaminal hematoma
     const edSdf: SdfFn = (x, y, z) =>
       sdEllipsoid(x, y, z, -0.42 * s, 0.00, 0.07 * s, 0.30 * s, 0.33 * s, 0.39 * s);
     edemaCuff = extractSurfaceNets(
       edSdf,
-      [-0.78 * s, -0.38 * s, -0.38 * s],
-      [-0.06 * s, 0.38 * s, 0.52 * s],
-      26,
-      26,
-      28
+      [-0.92 * s, -0.52 * s, -0.52 * s],
+      [0.08 * s, 0.52 * s, 0.66 * s],
+      28,
+      28,
+      30
     );
     pathologyCache.set(kEdema, edemaCuff);
   }
@@ -1960,8 +1983,8 @@ function buildCvstParts(scale = 1.0): {
     sssSleeve = buildTaperedBranch(
       {
         pts: sssPts,
-        rStart: 0.072,
-        rEnd: 0.096,
+        rStart: 0.082,
+        rEnd: 0.106,
         tubularSegs: 28,
         radialSegs: 16,
       },
@@ -1973,7 +1996,7 @@ function buildCvstParts(scale = 1.0): {
   const kThrombus = `cvst-thrombus:${s.toFixed(3)}`;
   let sssThrombus = pathologyCache.get(kThrombus);
   if (!sssThrombus) {
-    // Dark crimson intraluminal thrombus cast seated STRICTLY INSIDE translucent SSS sleeve (r ~0.68x sleeve)
+    // Vivid crimson-amber intraluminal thrombus cast seated STRICTLY INSIDE translucent SSS sleeve
     sssThrombus = buildTaperedBranch(
       {
         pts: [
@@ -1983,8 +2006,8 @@ function buildCvstParts(scale = 1.0): {
           [0, 0.34, -1.20],
           [0, -0.01, -1.235],
         ],
-        rStart: 0.048,
-        rEnd: 0.064,
+        rStart: 0.054,
+        rEnd: 0.072,
         tubularSegs: 28,
         radialSegs: 14,
         beadedAmp: 0.07,
@@ -2000,16 +2023,16 @@ function buildCvstParts(scale = 1.0): {
   if (!emptyDeltaRim) {
     // Crisp triangular enhancing dural sinus wall ring near the torcula ("Empty Delta Sign" cross-section!)
     const triPts: Array<[number, number, number]> = [
-      [0, 0.22, -1.16],
-      [-0.105, 0.34, -1.25],
-      [0.105, 0.34, -1.25],
-      [0, 0.22, -1.16],
+      [0, 0.21, -1.15],
+      [-0.115, 0.35, -1.26],
+      [0.115, 0.35, -1.26],
+      [0, 0.21, -1.15],
     ];
     emptyDeltaRim = buildTaperedBranch(
       {
         pts: triPts,
-        rStart: 0.018,
-        rEnd: 0.018,
+        rStart: 0.022,
+        rEnd: 0.022,
         tubularSegs: 24,
         radialSegs: 10,
       },
@@ -2029,11 +2052,11 @@ function buildCvstParts(scale = 1.0): {
     };
     venousInfarct = extractSurfaceNets(
       infSdf,
-      [-0.60 * s, 0.42 * s, -0.50 * s],
-      [-0.08 * s, 0.96 * s, 0.22 * s],
-      26,
-      26,
-      28
+      [-0.72 * s, 0.32 * s, -0.62 * s],
+      [0.08 * s, 1.08 * s, 0.34 * s],
+      28,
+      28,
+      30
     );
     pathologyCache.set(kInfarct, venousInfarct);
   }
@@ -2045,11 +2068,11 @@ function buildCvstParts(scale = 1.0): {
       sdEllipsoid(x, y, z, -0.34 * s, 0.68 * s, -0.16 * s, 0.28 * s, 0.26 * s, 0.37 * s);
     venousEdema = extractSurfaceNets(
       edSdf,
-      [-0.68 * s, 0.36 * s, -0.60 * s],
-      [-0.02 * s, 1.00 * s, 0.28 * s],
-      24,
-      24,
-      28
+      [-0.82 * s, 0.22 * s, -0.74 * s],
+      [0.14 * s, 1.14 * s, 0.42 * s],
+      26,
+      26,
+      30
     );
     pathologyCache.set(kEdema, venousEdema);
   }
@@ -2095,6 +2118,7 @@ function buildCvstParts(scale = 1.0): {
 export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
   const S = 1.0;
 
+  const isNormal = typeId === 'Normal';
   const isMcaM1 = typeId === 'MCA-M1-ASPECTS';
   const isWatershed = typeId === 'Watershed-Infarct';
   const isEdh = typeId === 'Epidural-Hematoma';
@@ -2106,30 +2130,29 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
   const specs: SculptedPartSpec[] = [];
 
   // --------------------------------------------------------------------------
-  // PRIMARY GROUP: Brain & Skull (Translucent Vault, Sutures, Brain, Falx, Ventricles, Basal Ganglia)
+  // PRIMARY GROUP: Calm Translucent Vault, Crisp Champagne Sutures, Brain, Falx, Ventricles & Basal Ganglia
   // --------------------------------------------------------------------------
   specs.push({
     id: 'glass-cranium',
     label: 'Translucent Glass Cranial Vault',
     corticalGeo: buildGlassCranium(S),
     cancellousGeo: null,
-    colorHex: '#d4deec',
-    defaultColorHex: '#d4deec',
+    colorHex: '#ccd8e8',
+    defaultColorHex: '#ccd8e8',
     explodePos: [0, 0.42, 0],
-    pinSublabel: 'Inner table · open skull base',
     anatomicalGroup: 'primary',
-    opacity: 0.13,
+    opacity: 0.12,
   });
 
   specs.push({
     id: 'cranial-sutures',
-    label: 'Coronal & Lambdoid Cranial Sutures',
+    label: 'Coronal & Lambdoid Sutures',
     corticalGeo: buildCranialSutures(S),
     cancellousGeo: null,
-    colorHex: '#ebd8ae',
-    defaultColorHex: '#ddd0b6',
+    colorHex: '#e8d5a8',
+    defaultColorHex: '#e8d5a8',
     explodePos: [0, 0.56, 0],
-    pinSublabel: 'EDH stops · SDH crosses sutures',
+    pinSublabel: isNormal ? 'EDH Stops · SDH Crosses Sutures' : undefined,
     anatomicalGroup: 'primary',
   });
 
@@ -2139,12 +2162,11 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
     label: 'Translucent Cerebral Hemispheres',
     corticalGeo: buildTranslucentCerebralHemispheres(S, brainVariant),
     cancellousGeo: null,
-    colorHex: '#a4bdd8',
-    defaultColorHex: '#a4bdd8',
+    colorHex: '#9ab4d0',
+    defaultColorHex: '#9ab4d0',
     explodePos: [0, 0.16, 0],
-    pinSublabel: isSdh ? 'Right convexity mass effect' : 'Paired cortical silhouettes',
     anatomicalGroup: 'primary',
-    opacity: 0.18,
+    opacity: 0.14,
   });
 
   specs.push({
@@ -2152,12 +2174,11 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
     label: 'Midline Falx Cerebri',
     corticalGeo: buildFalxCerebri(S, isSdh),
     cancellousGeo: null,
-    colorHex: '#d8cbb2',
-    defaultColorHex: '#d8cbb2',
+    colorHex: '#e4d8be',
+    defaultColorHex: '#e4d8be',
     explodePos: [0, 0.34, 0],
-    pinSublabel: isSdh ? 'Stops SDH · subfalcine shift' : 'Midline dural barrier',
     anatomicalGroup: 'primary',
-    opacity: 0.24,
+    opacity: isSdh ? 0.34 : 0.20,
   });
 
   const ventVariant: VentricleVariant = isSdh
@@ -2165,22 +2186,19 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
     : isSah
       ? 'sah-hydro'
       : isIch
-        ? 'ich-compress'
+        ? 'ich-dilated'
         : 'normal';
   specs.push({
     id: 'lateral-ventricles',
     label: 'Lateral & Third Ventricles',
     corticalGeo: buildLateralVentricles(S, ventVariant),
     cancellousGeo: null,
-    colorHex: '#6c92b8',
-    defaultColorHex: '#7c98b4',
+    colorHex: '#5a7ea6',
+    defaultColorHex: '#6484a8',
     explodePos: [0, 0.20, -0.22],
-    pinSublabel: isSah
-      ? 'Early temporal horn dilation'
-      : isSdh
-        ? 'Right effacement + midline shift'
-        : 'Symmetric C-shaped horns',
+    pinSublabel: isSdh ? 'Leftward Subfalcine Midline Shift' : undefined,
     anatomicalGroup: 'primary',
+    opacity: isIch ? 0.30 : undefined,
   });
 
   specs.push({
@@ -2188,15 +2206,15 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
     label: 'Basal Ganglia (Caudate, Lentiform & Thalamus)',
     corticalGeo: buildBasalGangliaAndThalamus(S),
     cancellousGeo: null,
-    colorHex: '#c8b09a',
-    defaultColorHex: '#c4b2a0',
+    colorHex: '#b6a494',
+    defaultColorHex: '#b6a494',
     explodePos: [0, -0.10, 0.14],
-    pinSublabel: 'Deep gray nuclei & internal capsule',
     anatomicalGroup: 'primary',
+    opacity: isIch ? 0.22 : undefined,
   });
 
   // --------------------------------------------------------------------------
-  // SECONDARY GROUP: Circle of Willis, Dural Venous Sinuses & Acute Pathologies
+  // SECONDARY GROUP: Calm Muted Circle of Willis & Venous Sinuses vs High-Contrast Active Pathologies
   // --------------------------------------------------------------------------
   specs.push({
     id: 'circle-of-willis',
@@ -2207,12 +2225,10 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
       rightIcaStenosis: isWatershed,
     }),
     cancellousGeo: null,
-    colorHex: '#d64552',
-    defaultColorHex: '#cf525c',
+    colorHex: '#a84a54',
+    defaultColorHex: '#a84a54',
     explodePos: [0, -0.34, 0.16],
-    pinSublabel: isWatershed
-      ? 'Tight proximal right ICA stenosis'
-      : 'ICAs · ACAs/AComm · MCAs · Basilar/PCAs',
+    pinSublabel: isNormal ? 'Patent Anterior & Posterior Circulation' : undefined,
     anatomicalGroup: 'secondary',
   });
 
@@ -2221,10 +2237,10 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
     label: 'Superior Sagittal & Transverse Sinuses',
     corticalGeo: buildDuralVenousSinuses(S, isCvst),
     cancellousGeo: null,
-    colorHex: '#4274ae',
-    defaultColorHex: '#4b78ac',
+    colorHex: '#3e638c',
+    defaultColorHex: '#3e638c',
     explodePos: [0, 0.32, -0.38],
-    pinSublabel: isCvst ? 'Anterior SSS & transverse outflow' : 'Patent SSS -> Torcula -> Transverse',
+    pinSublabel: isNormal ? 'SSS -> Torcula -> Transverse Sinuses' : undefined,
     anatomicalGroup: 'secondary',
   });
 
@@ -2238,192 +2254,192 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Expanded Right M1 MCA Vessel Sleeve',
       corticalGeo: m1Sleeve,
       cancellousGeo: null,
-      colorHex: '#e67e88',
-      defaultColorHex: '#e67e88',
+      colorHex: '#f2a8b0',
+      defaultColorHex: '#f2a8b0',
       explodePos: [-0.30, -0.26, 0.24],
-      pinSublabel: 'Translucent M1 wall revealing clot',
       anatomicalGroup: 'secondary',
-      opacity: 0.26,
+      opacity: 0.24,
     });
     specs.push({
       id: 'mca-m1-thrombus',
-      label: 'Hyperdense Right M1 Intraluminal Thrombus',
+      label: 'Right M1 Thrombus Cast',
       corticalGeo: m1Thrombus,
       cancellousGeo: null,
-      colorHex: '#c82034',
-      defaultColorHex: '#c82034',
+      colorHex: '#ff3848',
+      defaultColorHex: '#ff3848',
       // Wave 2 Lesson #1: keep intraluminal thrombus STRICTLY INSIDE its translucent vessel sleeve!
       displacedPos: [0, 0, 0],
-      displacedScale: [1.06, 1.06, 1.06],
+      displacedScale: [1.05, 1.05, 1.05],
       explodePos: [-0.30, -0.26, 0.34],
-      pinSublabel: 'Hyperdense MCA sign · CTA cutoff',
+      pinSublabel: 'Hyperdense M1 Clot (> 43 HU)',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'mca-distal-hypoperfused',
-      label: 'Hypoperfused Right M2–M3 Branches (CTA Cutoff)',
+      label: 'Right M2/M3 MCA Branches',
       corticalGeo: buildRightDistalMcaBranches(S),
       cancellousGeo: null,
-      colorHex: '#84748c',
-      defaultColorHex: '#84748c',
+      colorHex: '#7b8494',
+      defaultColorHex: '#7b8494',
       explodePos: [-0.52, -0.10, 0.14],
-      pinSublabel: 'Reduced distal collateral opacification',
+      pinSublabel: 'Distal M2/M3 Cutoff',
+      isPathologyAccent: true,
       anatomicalGroup: 'secondary',
+      opacity: 0.35,
     });
     specs.push({
       id: 'mca-aspects-territory',
-      label: 'Right MCA ASPECTS Territory (M1–M6 + Lentiform)',
+      label: 'Right MCA ASPECTS Territory',
       corticalGeo: aspectsWedge,
       cancellousGeo: null,
-      colorHex: '#e89046',
-      defaultColorHex: '#e89046',
-      explodePos: [-0.66, 0.18, 0.14],
-      pinSublabel: 'Cytotoxic edema · DWI core + penumbra',
+      colorHex: '#e09a48',
+      defaultColorHex: '#e09a48',
+      explodePos: [-0.66, 0.22, -0.06],
+      pinSublabel: 'ASPECTS Hypoperfusion Wedge',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
-      opacity: 0.30,
+      opacity: 0.22,
     });
     specs.push({
       id: 'mca-insular-ribbon',
-      label: 'Loss of Right Insular Ribbon (ASPECTS I)',
+      label: 'Right Insular Ribbon (ASPECTS I)',
       corticalGeo: insularRibbon,
       cancellousGeo: null,
       colorHex: '#f0b24a',
       defaultColorHex: '#f0b24a',
-      displacedPos: [-0.20, 0.08, 0.10],
-      displacedRot: [0, -0.10, 0.08],
-      explodePos: [-0.78, 0.20, 0.24],
-      pinSublabel: 'Earliest NCCT ischemic sign',
-      isPathologyAccent: true,
-      isCutoutFragment: true,
+      displacedPos: [-0.04, 0.02, -0.02],
+      explodePos: [-0.74, 0.16, -0.04],
       anatomicalGroup: 'secondary',
+      opacity: 0.34,
     });
   } else if (isWatershed) {
     const { icaPlaque, stringOfPearls, corticalBorderzone } = buildWatershedParts(S);
     specs.push({
-      id: 'watershed-ica-plaque',
-      label: 'Proximal Right ICA High-Grade Stenosis Plaque',
-      corticalGeo: icaPlaque,
+      id: 'watershed-string-of-pearls',
+      label: '"String of Pearls" Infarcts',
+      corticalGeo: stringOfPearls,
       cancellousGeo: null,
-      colorHex: '#e4b64c',
-      defaultColorHex: '#e4b64c',
-      explodePos: [-0.26, -0.58, 0.28],
-      pinSublabel: '> 85% NASCET hemodynamic stenosis',
+      colorHex: '#f0a838',
+      defaultColorHex: '#f0a838',
+      displacedPos: [-0.08, 0.06, 0.02],
+      displacedScale: [1.05, 1.05, 1.05],
+      explodePos: [-0.52, 0.44, 0.04],
+      pinSublabel: 'Deep Centrum Semiovale Borderzone',
       isPathologyAccent: true,
+      isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
-      id: 'watershed-string-of-pearls',
-      label: 'Deep Centrum Semiovale "String of Pearls" Infarcts',
-      corticalGeo: stringOfPearls,
+      id: 'watershed-ica-plaque',
+      label: 'Right ICA Stenosis Collar',
+      corticalGeo: icaPlaque,
       cancellousGeo: null,
-      colorHex: '#f09c42',
-      defaultColorHex: '#f09c42',
-      displacedPos: [-0.10, 0.08, 0.04],
+      colorHex: '#ff3848',
+      defaultColorHex: '#ff3848',
+      displacedPos: [0, 0, 0],
       displacedScale: [1.06, 1.06, 1.06],
-      explodePos: [-0.52, 0.44, 0.04],
-      pinSublabel: 'Internal borderzone chain (DWI bright)',
+      explodePos: [-0.26, -0.58, 0.28],
+      pinSublabel: 'High-Grade ICA Stenosis (> 85%)',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'watershed-cortical-zones',
-      label: 'External Cortical Borderzone Wedges (ACA-MCA / MCA-PCA)',
+      label: 'External Cortical Borderzones',
       corticalGeo: corticalBorderzone,
       cancellousGeo: null,
-      colorHex: '#d97248',
-      defaultColorHex: '#d97248',
-      displacedPos: [-0.12, 0.10, 0],
+      colorHex: '#e28044',
+      defaultColorHex: '#e28044',
+      displacedPos: [-0.08, 0.06, 0],
       explodePos: [-0.62, 0.48, 0],
-      pinSublabel: 'Anterior & posterior cortical junctions',
+      pinSublabel: 'ACA-MCA & MCA-PCA Wedges',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
+      opacity: 0.42,
     });
   } else if (isEdh) {
     const { biconvexMass, tornMma, calvarialWindow, fractureLine } = buildEdhParts(S);
     specs.push({
       id: 'edh-biconvex-mass',
-      label: 'Biconvex Arterial Epidural Hematoma (EDH)',
+      label: 'Biconvex Arterial EDH',
       corticalGeo: biconvexMass,
       cancellousGeo: null,
-      colorHex: '#d93244',
-      defaultColorHex: '#d93244',
-      displacedPos: [-0.08, 0.02, 0.02],
+      colorHex: '#e83242',
+      defaultColorHex: '#e83242',
+      displacedPos: [-0.06, 0.02, 0.01],
       explodePos: [-0.68, 0.20, -0.06],
-      pinSublabel: 'Lentiform · strictly bounded by sutures',
+      pinSublabel: 'Bounded by Coronal & Lambdoid Sutures',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
+      id: 'edh-temporal-fracture',
+      label: 'Linear Temporal Fracture',
+      corticalGeo: fractureLine,
+      cancellousGeo: null,
+      colorHex: '#ffb840',
+      defaultColorHex: '#ffb840',
+      displacedPos: [-0.18 * S, 0.03 * S, 0.02 * S],
+      explodePos: [-0.94, 0.34, -0.08],
+      pinSublabel: 'Hairline Fracture Crossing MMA Groove',
+      isPathologyAccent: true,
+      isCutoutFragment: true,
+      anatomicalGroup: 'primary',
+    });
+    specs.push({
       id: 'edh-torn-mma',
-      label: 'Torn Right Middle Meningeal Artery (MMA)',
+      label: 'Torn Middle Meningeal Artery',
       corticalGeo: tornMma,
       cancellousGeo: null,
       colorHex: '#ff4a5c',
       defaultColorHex: '#ff4a5c',
       explodePos: [-0.60, -0.08, 0.02],
-      pinSublabel: 'High-pressure arterial bleed at pterion',
+      pinSublabel: 'Lacerated MMA Arterial Bleed',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'edh-calvarial-window',
-      label: 'Translucent Temporoparietal Calvarial Bone Flap',
+      label: 'Translucent Temporoparietal Calvarial Window',
       corticalGeo: calvarialWindow,
       cancellousGeo: null,
       colorHex: '#e6dfd3',
       defaultColorHex: '#e6dfd3',
-      // Translucent compact outward lift so 100% of the biconvex EDH & torn MMA remain unobstructed
-      displacedPos: [-0.22 * S, 0.04 * S, 0.02 * S],
+      // Translucent compact outward lift synced with fracture ribbon so EDH stays 100% unobstructed
+      displacedPos: [-0.18 * S, 0.03 * S, 0.02 * S],
       explodePos: [-0.94, 0.34, -0.08],
-      pinSublabel: 'Overlying calvarial bone window',
-      isCutoutFragment: true,
       anatomicalGroup: 'primary',
-      opacity: 0.22,
-    });
-    specs.push({
-      id: 'edh-temporal-fracture',
-      label: 'Linear Temporal Bone Fracture Line',
-      corticalGeo: fractureLine,
-      cancellousGeo: null,
-      colorHex: '#f0b858',
-      defaultColorHex: '#e8ae4a',
-      displacedPos: [-0.22 * S, 0.04 * S, 0.02 * S],
-      explodePos: [-0.94, 0.34, -0.08],
-      pinSublabel: 'Linear fracture crossing MMA groove',
-      isPathologyAccent: true,
-      isCutoutFragment: true,
-      anatomicalGroup: 'primary',
+      opacity: 0.18,
     });
   } else if (isSdh) {
     const { crescentLayer, bridgingVeins } = buildSdhParts(S);
     specs.push({
       id: 'sdh-crescent-layer',
-      label: 'Crescentic Venous Subdural Hematoma (SDH)',
+      label: 'Crescentic Venous SDH',
       corticalGeo: crescentLayer,
       cancellousGeo: null,
-      colorHex: '#a82238',
-      defaultColorHex: '#a82238',
-      displacedPos: [-0.14, 0.04, 0.02],
+      colorHex: '#c42538',
+      defaultColorHex: '#c42538',
+      displacedPos: [-0.10, 0.03, 0.01],
       explodePos: [-0.72, 0.22, 0.02],
-      pinSublabel: 'Crosses sutures · stops at midline falx',
+      pinSublabel: 'Crosses Sutures · Stops at Falx',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'sdh-bridging-veins',
-      label: 'Torn Superior Cortical Bridging Veins',
+      label: 'Torn Cortical Bridging Veins',
       corticalGeo: bridgingVeins,
       cancellousGeo: null,
-      colorHex: '#5a8ad4',
-      defaultColorHex: '#5a8ad4',
+      colorHex: '#5e98e8',
+      defaultColorHex: '#5e98e8',
       explodePos: [-0.22, 0.50, -0.06],
-      pinSublabel: 'Venous shear near sagittal sinus',
+      pinSublabel: 'Venous Shear Near Sagittal Sinus',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
@@ -2431,87 +2447,93 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
     const { aneurysmNeckBase, aneurysmRuptureCap, basalCisternStar } = buildSahParts(S);
     specs.push({
       id: 'sah-acomm-aneurysm',
-      label: 'Ruptured AComm Saccular Berry Aneurysm',
+      label: 'AComm Berry Aneurysm Dome',
       corticalGeo: aneurysmNeckBase,
       cancellousGeo: null,
-      colorHex: '#e3364a',
-      defaultColorHex: '#e3364a',
-      explodePos: [0, -0.20, 0.44],
-      pinSublabel: 'Most common ruptured aneurysm (~35%)',
-      isPathologyAccent: true,
-      anatomicalGroup: 'secondary',
-    });
-    specs.push({
-      id: 'sah-rupture-cap',
-      label: 'Aneurysm Dome Rupture Bleb (Cut-Out)',
-      corticalGeo: aneurysmRuptureCap,
-      cancellousGeo: null,
-      colorHex: '#ff5e6c',
-      defaultColorHex: '#ff5e6c',
-      // Compact dome cap reveal
-      displacedPos: [0.02, 0.14, 0.22],
-      displacedRot: [0.18, 0.08, 0],
-      explodePos: [0.04, -0.04, 0.68],
-      pinSublabel: 'Focal daughter bleb rupture point',
+      colorHex: '#ffae33',
+      defaultColorHex: '#ffae33',
+      displacedPos: [0, 0, 0],
+      displacedScale: [1.06, 1.06, 1.06],
+      explodePos: [0, -0.16, 0.44],
+      pinSublabel: 'Saccular Dome (~35% of SAH)',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'sah-basal-cisterns',
-      label: 'Star-Shaped Basal Cistern & Sylvian SAH Cast',
+      label: 'Basal Cistern & Sylvian SAH',
       corticalGeo: basalCisternStar,
       cancellousGeo: null,
-      colorHex: '#c22b3e',
-      defaultColorHex: '#c22b3e',
+      colorHex: '#f02c42',
+      defaultColorHex: '#f02c42',
       explodePos: [0, -0.44, 0.16],
-      pinSublabel: 'Suprasellar pentagon + Sylvian blood',
+      pinSublabel: 'Star-Shaped Basal Cistern SAH',
       isPathologyAccent: true,
+      anatomicalGroup: 'secondary',
+      opacity: 0.56,
+    });
+    specs.push({
+      id: 'sah-rupture-cap',
+      label: 'Daughter Rupture Bleb ("Murphy Tit")',
+      corticalGeo: aneurysmRuptureCap,
+      cancellousGeo: null,
+      colorHex: '#ff2e44',
+      defaultColorHex: '#ff2e44',
+      // Compact apex lift revealing focal rupture point while staying tightly coupled to the golden dome
+      displacedPos: [0.01, 0.05, 0.07],
+      displacedRot: [0.12, 0.06, 0],
+      explodePos: [0.03, 0.02, 0.68],
+      pinSublabel: 'Focal Rupture Point · High Rebleed Risk',
+      isPathologyAccent: true,
+      isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
   } else if (isIch) {
     const { putaminalCore, ivhCast, edemaCuff, lenticulostriate } = buildIchParts(S);
     specs.push({
       id: 'ich-putaminal-core',
-      label: 'Hypertensive Right Putaminal Hematoma (ICH)',
+      label: 'Right Putaminal Hematoma (ICH)',
       corticalGeo: putaminalCore,
       cancellousGeo: null,
-      colorHex: '#b82034',
-      defaultColorHex: '#b82034',
+      colorHex: '#e02e3e',
+      defaultColorHex: '#e02e3e',
+      displacedPos: [0, 0, 0],
+      displacedScale: [1.04, 1.04, 1.04],
       explodePos: [-0.52, 0.02, 0.14],
-      pinSublabel: 'Classic putaminal/external capsule site',
+      pinSublabel: 'Hypertensive Lenticulostriate Bleed',
       isPathologyAccent: true,
+      isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'ich-ivh-cast',
-      label: 'Medial Intraventricular Rupture (IVH Cast)',
+      label: 'Intraventricular Rupture Cast (IVH)',
       corticalGeo: ivhCast,
       cancellousGeo: null,
-      colorHex: '#df3c4c',
-      defaultColorHex: '#df3c4c',
-      displacedPos: [0.04, 0.04, 0.06],
+      colorHex: '#ff3e4e',
+      defaultColorHex: '#ff3e4e',
+      displacedPos: [0, 0, 0],
+      displacedScale: [1.03, 1.03, 1.03],
       explodePos: [-0.16, 0.18, -0.14],
-      pinSublabel: 'Ventricular extension + occipital pool',
+      pinSublabel: 'IVH Inside Dilated Right Ventricle',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'ich-edema-cuff',
-      label: 'Perihematomal Vasogenic Edema Cuff',
+      label: 'Perihematomal Edema Cuff',
       corticalGeo: edemaCuff,
       cancellousGeo: null,
-      colorHex: '#eab448',
-      defaultColorHex: '#eab448',
-      // Compact lift so the golden edema halo frames the crimson hematoma cleanly
-      displacedPos: [-0.14, 0.06, 0.18],
+      colorHex: '#f0b848',
+      defaultColorHex: '#f0b848',
+      displacedPos: [-0.05, 0.02, 0.04],
       explodePos: [-0.72, 0.12, 0.30],
-      pinSublabel: 'Hypodense perihematomal edema halo',
+      pinSublabel: 'Hypodense Vasogenic Edema Halo',
       isPathologyAccent: true,
-      isCutoutFragment: true,
       anatomicalGroup: 'secondary',
-      opacity: 0.28,
+      opacity: 0.26,
     });
     specs.push({
       id: 'ich-lenticulostriate',
@@ -2521,7 +2543,6 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
       colorHex: '#ff4858',
       defaultColorHex: '#ff4858',
       explodePos: [-0.42, -0.24, 0.20],
-      pinSublabel: 'Charcot-Bouchard microaneurysm rupture',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
@@ -2536,54 +2557,55 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
     } = buildCvstParts(S);
     specs.push({
       id: 'cvst-sss-sleeve',
-      label: 'Translucent Superior Sagittal Sinus Open Window',
+      label: 'Translucent Superior Sagittal Sinus Sleeve',
       corticalGeo: sssSleeve,
       cancellousGeo: null,
       colorHex: '#68a2e6',
       defaultColorHex: '#68a2e6',
       explodePos: [0, 0.44, -0.40],
-      pinSublabel: 'Enhancing dural walls around clot',
       anatomicalGroup: 'secondary',
-      opacity: 0.26,
+      opacity: 0.24,
     });
     specs.push({
       id: 'cvst-sss-thrombus',
-      label: 'Intraluminal Superior Sagittal Sinus Thrombus Cast',
+      label: 'Intraluminal SSS Thrombus Cast',
       corticalGeo: sssThrombus,
       cancellousGeo: null,
-      colorHex: '#b8203a',
-      defaultColorHex: '#b8203a',
+      colorHex: '#ff3d4c',
+      defaultColorHex: '#ff3d4c',
       // Wave 2 Lesson #1: keep intraluminal thrombus STRICTLY INSIDE translucent SSS sleeve!
       displacedPos: [0, 0, 0],
-      displacedScale: [1.04, 1.04, 1.02],
+      displacedScale: [1.03, 1.03, 1.01],
       explodePos: [0, 0.56, -0.46],
-      pinSublabel: 'Dense delta + non-filling intraluminal clot',
+      pinSublabel: 'Dense Delta Clot Inside Sinus',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'cvst-empty-delta-rim',
-      label: 'Torcular "Empty Delta Sign" Enhancing Dural Rim',
+      label: 'Torcular "Empty Delta" Rim',
       corticalGeo: emptyDeltaRim,
       cancellousGeo: null,
-      colorHex: '#f2d682',
-      defaultColorHex: '#f2d682',
+      colorHex: '#f6dc84',
+      defaultColorHex: '#f6dc84',
       explodePos: [0, 0.36, -0.66],
-      pinSublabel: 'Triangular CTV/MRV collateral wall enhancement',
+      pinSublabel: 'Enhancing Dural Triangle Around Clot',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'cvst-venous-infarct',
-      label: 'Parasagittal Hemorrhagic Venous Infarct',
+      label: 'Parasagittal Venous Infarct',
       corticalGeo: venousInfarct,
       cancellousGeo: null,
-      colorHex: '#c63a58',
-      defaultColorHex: '#c63a58',
+      colorHex: '#d9604a',
+      defaultColorHex: '#d9604a',
+      displacedPos: [-0.04, 0.03, 0],
       explodePos: [-0.52, 0.56, -0.18],
-      pinSublabel: 'Non-arterial parasagittal hemorrhage',
+      pinSublabel: 'Hemorrhagic Non-Arterial Infarct',
       isPathologyAccent: true,
+      isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
@@ -2591,25 +2613,21 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Venous Congestion Vasogenic Edema Halo',
       corticalGeo: venousEdema,
       cancellousGeo: null,
-      colorHex: '#e6ae4c',
-      defaultColorHex: '#e6ae4c',
-      displacedPos: [-0.16, 0.12, 0.06],
+      colorHex: '#ebb24a',
+      defaultColorHex: '#ebb24a',
+      displacedPos: [-0.06, 0.04, 0.02],
       explodePos: [-0.66, 0.68, -0.12],
-      pinSublabel: 'Crosses ACA-MCA arterial territory',
-      isPathologyAccent: true,
-      isCutoutFragment: true,
       anatomicalGroup: 'secondary',
-      opacity: 0.28,
+      opacity: 0.24,
     });
     specs.push({
       id: 'cvst-cord-vein',
       label: 'Thrombosed Cortical Vein ("Cord Sign")',
       corticalGeo: corticalCordVein,
       cancellousGeo: null,
-      colorHex: '#d8364e',
-      defaultColorHex: '#d8364e',
+      colorHex: '#ff465c',
+      defaultColorHex: '#ff465c',
       explodePos: [-0.36, 0.64, -0.22],
-      pinSublabel: 'Hyperdense thrombosed cortical tributary',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });

@@ -142,9 +142,9 @@ export const LIVER_STUDIO_DEF: Studio3DDefinition = {
       whatItMeans:
         '100% diagnostic of HCC without tissue biopsy! Directly drives multidisciplinary tumor board staging (Milan/UNOS transplant criteria: 1 lesion <= 5 cm or up to 3 lesions <= 3 cm without LR-TIV), curative ablation, resection, or TACE/TARE.',
       fragments: [
-        'LR-5 HCC Arterial Core (Seg VIII)',
-        'Enhancing Fibrous Capsule (Cut-Out)',
-        'Unpaired Neo-Arterial Feeder',
+        'LR-5 HCC Arterial Core & Mosaic Nodules',
+        'Razor-Thin Golden Fibrous Capsule Rim',
+        'Unpaired Hepatic Arterial Feeder',
       ],
     },
     {

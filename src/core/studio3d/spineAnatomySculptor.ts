@@ -387,17 +387,19 @@ function lumbarAnteriorSdf(
 ): number {
   const halfH = BODY_H * 0.5 * s;
   const uY = Math.max(-1, Math.min(1, (y - yCenter) / halfH));
-  // Subtle hourglass mid-body cortical waisting with crisp superior & inferior ring apophyses
-  const waist = 1.0 - 0.088 * (1 - uY * uY);
+  const u2 = uY * uY;
+  // Authentic concave lumbar cortical waist (~10% narrower mid-body) + crisp flared ring apophyses
+  const ringFlare = 0.030 * u2 * u2 * u2;
+  const waist = 0.905 + 0.095 * u2 + ringFlare;
   const levelWidth = isL5 ? 1.03 : 0.99;
 
-  // 1. Kidney-shaped lumbar vertebral body
+  // 1. Concave-waisted kidney-shaped lumbar vertebral body with crisp superior & inferior apophyseal rims
   const dBodyXZ = sdKidneyBody2D(x, z, s, waist * levelWidth);
   const bowl = endplateBowlOffset(x, z, s);
   const yTop = yCenter + halfH - bowl;
   const yBot = yCenter - halfH + bowl;
   const dBodyY = Math.max(y - yTop, yBot - y);
-  let d = smax(dBodyXZ, dBodyY, 0.058 * s);
+  let d = smax(dBodyXZ, dBodyY, 0.032 * s);
 
   // 2. Bilateral stout lumbar pedicles in the superior half of the vertebral body
   const pedY = yCenter + 0.11 * s;
@@ -409,7 +411,7 @@ function lumbarAnteriorSdf(
     (isL5 ? 0.15 : 0.14) * s,
     (isL5 ? 0.138 : 0.128) * s
   );
-  d = smin(d, dPedicle, 0.085 * s);
+  d = smin(d, dPedicle, 0.082 * s);
 
   // 3. Bilateral transverse processes sweeping laterally & slightly posteriorly
   // Flatten Z slightly for authentic ribbon/blade lumbar transverse process profile (1-Lipschitz scaled)
@@ -422,11 +424,76 @@ function lumbarAnteriorSdf(
       (isL5 ? 0.12 : 0.105) * s,
       (isL5 ? 0.072 : 0.062) * s
     ) / 1.35;
-  d = smin(d, dTp, 0.075 * s);
+  d = smin(d, dTp, 0.072 * s);
 
   // Carve smooth anterior margin of central spinal canal so posterior body rim stays crisp
   const dCanalTrim = sdEllipse2D(x, z, 0, Z_CANAL * s, 0.30 * s, 0.22 * s);
-  d = smax(d, -dCanalTrim, 0.045 * s);
+  d = smax(d, -dCanalTrim, 0.042 * s);
+
+  return d;
+}
+
+/**
+ * Evaluates a visibly collapsed, anteriorly wedged L5 burst vertebral body SDF:
+ * ~30% anterior height collapse sloping downward anteriorly, depressed central superior
+ * endplate axial-load crater, and mild lateral interpedicular burst splay.
+ */
+function lumbarL5BurstAnteriorSdf(
+  x: number,
+  y: number,
+  z: number,
+  yCenter: number,
+  s: number
+): number {
+  const halfH = BODY_H * 0.5 * s;
+  const uY = Math.max(-1, Math.min(1, (y - yCenter) / halfH));
+  const u2 = uY * uY;
+  const ringFlare = 0.030 * u2 * u2 * u2;
+  // Mild lateral burst expansion mid-body while retaining recognizable concave vertebral silhouette
+  const burstSplay = 0.055 * (1 - u2);
+  const waist = 0.905 + 0.095 * u2 + ringFlare + burstSplay;
+
+  // Anterior wedge compression: progressively depress superior endplate anteriorly (~30% anterior loss)
+  const zAntT = Math.max(0, Math.min(1, (z - (Z_BODY - 0.26) * s) / (0.78 * s)));
+  const wedgeCollapse = 0.27 * s * Math.pow(zAntT, 1.15);
+
+  // Central axial-load superior endplate impaction crater
+  const nxC = x / (0.48 * s);
+  const nzC = (z - (Z_BODY + 0.04) * s) / (0.38 * s);
+  const centralCrush = 0.10 * s * Math.exp(-(nxC * nxC + nzC * nzC) * 1.35);
+
+  const dBodyXZ = sdKidneyBody2D(x, z, s, waist * 1.05);
+  const bowl = endplateBowlOffset(x, z, s);
+  const yTop = yCenter + halfH - bowl - wedgeCollapse - centralCrush;
+  const yBot = yCenter - halfH + bowl;
+  const dBodyY = Math.max(y - yTop, yBot - y);
+  let d = smax(dBodyXZ, dBodyY, 0.034 * s);
+
+  // Widened interpedicular distance (authentic coronal burst fracture hallmark)
+  const pedY = yCenter + 0.07 * s;
+  const ax = Math.abs(x);
+  const dPedicle = sdTaperedCapsule(
+    ax, y, z,
+    0.45 * s, pedY, -0.04 * s,
+    0.49 * s, pedY, -0.52 * s,
+    0.148 * s,
+    0.136 * s
+  );
+  d = smin(d, dPedicle, 0.082 * s);
+
+  const tpZ = (z + 0.54 * s) * 1.35 - 0.54 * s;
+  const dTp =
+    sdTaperedCapsule(
+      ax, y, tpZ,
+      0.47 * s, pedY, -0.49 * s,
+      1.32 * s, pedY + 0.04 * s, -0.64 * s,
+      0.118 * s,
+      0.070 * s
+    ) / 1.35;
+  d = smin(d, dTp, 0.072 * s);
+
+  const dCanalTrim = sdEllipse2D(x, z, 0, Z_CANAL * s, 0.30 * s, 0.22 * s);
+  d = smax(d, -dCanalTrim, 0.042 * s);
 
   return d;
 }
@@ -522,7 +589,7 @@ const vertebraCache = new Map<string, THREE.BufferGeometry>();
 
 function buildLumbarVertebraPart(
   level: 'L4' | 'L5',
-  part: 'full' | 'anterior' | 'arch',
+  part: 'full' | 'anterior' | 'arch' | 'burst-anterior',
   scale = 1.0
 ): THREE.BufferGeometry {
   const key = `${level}-${part}-${scale.toFixed(2)}`;
@@ -540,31 +607,39 @@ function buildLumbarVertebraPart(
   let ny: number;
   let nz: number;
 
+  // All 6 bounding box faces padded >= 5 voxels beyond max analytic extent for watertight CSG!
   if (part === 'full') {
     sdf = (x, y, z) => {
       const dAnt = lumbarAnteriorSdf(x, y, z, yCenter, isL5, s);
       const dPost = lumbarPosteriorArchSdf(x, y, z, yCenter, isL5, s);
       return smin(dAnt, dPost, 0.068 * s);
     };
-    minB = [-1.46 * s, yCenter - 0.72 * s, -1.52 * s];
-    maxB = [1.46 * s, yCenter + 0.74 * s, 1.04 * s];
-    nx = 66;
-    ny = 46;
-    nz = 62;
+    minB = [-1.64 * s, yCenter - 0.84 * s, -1.72 * s];
+    maxB = [1.64 * s, yCenter + 0.84 * s, 1.22 * s];
+    nx = 68;
+    ny = 48;
+    nz = 64;
   } else if (part === 'anterior') {
     sdf = (x, y, z) => lumbarAnteriorSdf(x, y, z, yCenter, isL5, s);
-    minB = [-1.46 * s, yCenter - 0.56 * s, -0.88 * s];
-    maxB = [1.46 * s, yCenter + 0.58 * s, 1.04 * s];
-    nx = 62;
-    ny = 42;
-    nz = 50;
+    minB = [-1.64 * s, yCenter - 0.68 * s, -1.04 * s];
+    maxB = [1.64 * s, yCenter + 0.68 * s, 1.22 * s];
+    nx = 64;
+    ny = 44;
+    nz = 54;
+  } else if (part === 'burst-anterior') {
+    sdf = (x, y, z) => lumbarL5BurstAnteriorSdf(x, y, z, yCenter, s);
+    minB = [-1.68 * s, yCenter - 0.68 * s, -1.04 * s];
+    maxB = [1.68 * s, yCenter + 0.68 * s, 1.26 * s];
+    nx = 64;
+    ny = 46;
+    nz = 56;
   } else {
     sdf = (x, y, z) => lumbarPosteriorArchSdf(x, y, z, yCenter, isL5, s);
-    minB = [-0.68 * s, yCenter - 0.72 * s, -1.52 * s];
-    maxB = [0.68 * s, yCenter + 0.74 * s, -0.34 * s];
-    nx = 40;
-    ny = 44;
-    nz = 44;
+    minB = [-0.82 * s, yCenter - 0.84 * s, -1.72 * s];
+    maxB = [0.82 * s, yCenter + 0.84 * s, -0.20 * s];
+    nx = 42;
+    ny = 46;
+    nz = 46;
   }
 
   const geo = extractSurfaceNets(sdf, minB, maxB, nx, ny, nz);
@@ -581,6 +656,7 @@ interface DiscShapeOptions {
   heightScale?: number;       // Mild degenerative disc height narrowing (e.g. 0.86)
   posteriorShearZ?: number;   // Shear top endplate anteriorly in Grade II spondylolisthesis
   annularTearNotch?: boolean; // Subtle posterolateral annular fissure defect for Sequestration
+  burstConform?: boolean;     // Settle inferior surface into collapsed anteriorly-wedged L5 burst endplate
 }
 
 function buildIntervertebralDisc(
@@ -615,29 +691,35 @@ function buildIntervertebralDisc(
     const dXZ = sdKidneyBody2D(x, zEff - czShift, s, rMult) - barrel - bulgeExtra;
 
     const bowl = endplateBowlOffset(x, zEff, s);
-    // Tiny 0.005 overlap into concave endplates ensures 100% flush contact with zero gap
-    const yTop = (HALF_DISC_H * hScale * s + bowl + (isNucleus ? -0.032 * s : 0.006 * s));
-    const yBot = -(HALF_DISC_H * hScale * s + bowl + (isNucleus ? -0.032 * s : 0.006 * s));
+    let burstDrop = 0;
+    if (opts.burstConform) {
+      const zAntT = Math.max(0, Math.min(1, (zEff - (Z_BODY - 0.26) * s) / (0.78 * s)));
+      burstDrop = 0.16 * s * Math.pow(zAntT, 1.15);
+    }
+    // Tiny 0.006 overlap into concave endplates ensures 100% flush contact with zero gap
+    const yTop = HALF_DISC_H * hScale * s + bowl + (isNucleus ? -0.032 * s : 0.006 * s) - burstDrop * 0.45;
+    const yBot = -(HALF_DISC_H * hScale * s + bowl + (isNucleus ? -0.032 * s : 0.006 * s)) - burstDrop;
     const dY = Math.max(y - yTop, yBot - y);
 
     let d = smax(dXZ, dY, (isNucleus ? 0.068 : 0.044) * s);
 
     // Subtle right posterolateral annular tear defect in Sequestration (visualizing the detached exit fissure!)
     if (opts.annularTearNotch && !isNucleus) {
-      const dTear = sdSphere(x, y, zEff, -0.24 * s, -0.02 * s, -0.17 * s, 0.075 * s);
+      const dTear = sdSphere(x, y, zEff, -0.24 * s, -0.02 * s, -0.17 * s, 0.082 * s);
       d = smax(d, -dTear, 0.025 * s);
     }
     return d;
   };
 
-  const pad = isNucleus ? 0.54 * s : (0.94 + bulge) * s;
+  const pad = isNucleus ? 0.64 * s : (1.06 + bulge) * s;
+  const yBotPad = opts.burstConform ? -0.52 * s : -0.36 * s;
   return extractSurfaceNets(
     discSdf,
-    [-pad, -0.30 * s, -0.44 * s - bulge],
-    [pad, 0.30 * s, 1.02 * s + Math.max(0, shearTopZ) + bulge],
-    isNucleus ? 34 : 48,
-    isNucleus ? 20 : 24,
-    isNucleus ? 30 : 42
+    [-pad, yBotPad, -0.56 * s - bulge],
+    [pad, 0.36 * s, 1.16 * s + Math.max(0, shearTopZ) + bulge],
+    isNucleus ? 36 : 50,
+    isNucleus ? 22 : 26,
+    isNucleus ? 32 : 44
   );
 }
 
@@ -655,12 +737,12 @@ function buildFocalHerniationMesh(
     // Broad-based right posterolateral (subarticular) disc protrusion: BASE WIDER THAN DOME!
     const sdf: SdfFn = (x, y, z) => {
       // Wide base anchored seamlessly into posterior right annulus
-      const dBase = sdEllipsoid(x, y, z, -0.22 * s, -0.01 * s, -0.14 * s, 0.25 * s, 0.145 * s, 0.12 * s);
+      const dBase = sdEllipsoid(x, y, z, -0.22 * s, -0.01 * s, -0.13 * s, 0.27 * s, 0.155 * s, 0.13 * s);
       // Smooth rounded posterolateral dome projecting into right lateral recess (narrower than base!)
-      const dDome = sdEllipsoid(x, y, z, -0.24 * s, -0.02 * s, -0.26 * s, 0.145 * s, 0.115 * s, 0.135 * s);
+      const dDome = sdEllipsoid(x, y, z, -0.25 * s, -0.02 * s, -0.28 * s, 0.158 * s, 0.128 * s, 0.145 * s);
       return smin(dBase, dDome, 0.065 * s);
     };
-    return extractSurfaceNets(sdf, [-0.56 * s, -0.26 * s, -0.46 * s], [0.14 * s, 0.24 * s, 0.04 * s], 30, 24, 28);
+    return extractSurfaceNets(sdf, [-0.66 * s, -0.32 * s, -0.58 * s], [0.22 * s, 0.30 * s, 0.14 * s], 34, 26, 30);
   }
 
   if (kind === 'Extrusion') {
@@ -669,43 +751,43 @@ function buildFocalHerniationMesh(
       // Narrow pedunculated annular fissure neck emerging from posterolateral disc
       const dNeck = sdTaperedCapsule(
         x, y, z,
-        -0.21 * s, 0.0 * s, -0.12 * s,
-        -0.24 * s, -0.08 * s, -0.28 * s,
+        -0.21 * s, 0.0 * s, -0.11 * s,
+        -0.25 * s, -0.08 * s, -0.30 * s,
         0.068 * s,
         0.062 * s
       );
-      // Bulbous caudally-migrated extruded nuclear dome descending behind upper L5 body (>2x neck width!)
-      const dDomeUpper = sdEllipsoid(x, y, z, -0.24 * s, -0.17 * s, -0.32 * s, 0.145 * s, 0.14 * s, 0.125 * s);
-      const dDomeLower = sdEllipsoid(x, y, z, -0.25 * s, -0.33 * s, -0.31 * s, 0.125 * s, 0.15 * s, 0.11 * s);
+      // Bulbous caudally-migrated extruded nuclear dome descending behind upper L5 body (>2.4x neck width!)
+      const dDomeUpper = sdEllipsoid(x, y, z, -0.25 * s, -0.18 * s, -0.34 * s, 0.165 * s, 0.155 * s, 0.140 * s);
+      const dDomeLower = sdEllipsoid(x, y, z, -0.26 * s, -0.36 * s, -0.33 * s, 0.142 * s, 0.165 * s, 0.126 * s);
       const dDome = smin(dDomeUpper, dDomeLower, 0.075 * s);
       return smin(dNeck, dDome, 0.048 * s);
     };
-    return extractSurfaceNets(sdf, [-0.48 * s, -0.56 * s, -0.52 * s], [0.02 * s, 0.16 * s, -0.02 * s], 30, 36, 30);
+    return extractSurfaceNets(sdf, [-0.58 * s, -0.68 * s, -0.64 * s], [0.08 * s, 0.22 * s, 0.08 * s], 34, 40, 34);
   }
 
   if (kind === 'Sequestration') {
     // Complete FREE detached sequestered epidural disc fragment migrating caudally behind L5!
     const sdf: SdfFn = (x, y, z) => {
-      const dMain = sdEllipsoid(x, y, z, -0.23 * s, -0.44 * s, -0.32 * s, 0.132 * s, 0.185 * s, 0.115 * s);
-      const dLobe = sdEllipsoid(x, y, z, -0.20 * s, -0.57 * s, -0.34 * s, 0.095 * s, 0.11 * s, 0.095 * s);
+      const dMain = sdEllipsoid(x, y, z, -0.24 * s, -0.46 * s, -0.34 * s, 0.148 * s, 0.195 * s, 0.128 * s);
+      const dLobe = sdEllipsoid(x, y, z, -0.21 * s, -0.60 * s, -0.35 * s, 0.108 * s, 0.120 * s, 0.105 * s);
       return smin(dMain, dLobe, 0.065 * s);
     };
-    return extractSurfaceNets(sdf, [-0.44 * s, -0.76 * s, -0.52 * s], [-0.02 * s, -0.18 * s, -0.12 * s], 28, 32, 26);
+    return extractSurfaceNets(sdf, [-0.54 * s, -0.88 * s, -0.64 * s], [0.08 * s, -0.12 * s, -0.06 * s], 32, 36, 30);
   }
 
   // Far-Lateral (Foraminal / Extraforaminal) herniation projecting directly into right neural foramen -> hits EXITING L4 root!
   const sdf: SdfFn = (x, y, z) => {
     const dNeck = sdTaperedCapsule(
       x, y, z,
-      -0.46 * s, 0.02 * s, -0.06 * s,
-      -0.58 * s, 0.14 * s, -0.24 * s,
+      -0.46 * s, 0.02 * s, -0.05 * s,
+      -0.60 * s, 0.14 * s, -0.25 * s,
       0.088 * s,
-      0.095 * s
+      0.098 * s
     );
-    const dForaminalDome = sdEllipsoid(x, y, z, -0.60 * s, 0.18 * s, -0.28 * s, 0.155 * s, 0.135 * s, 0.13 * s);
+    const dForaminalDome = sdEllipsoid(x, y, z, -0.63 * s, 0.19 * s, -0.29 * s, 0.172 * s, 0.148 * s, 0.142 * s);
     return smin(dNeck, dForaminalDome, 0.06 * s);
   };
-  return extractSurfaceNets(sdf, [-0.86 * s, -0.14 * s, -0.50 * s], [-0.30 * s, 0.40 * s, 0.10 * s], 30, 28, 28);
+  return extractSurfaceNets(sdf, [-0.98 * s, -0.22 * s, -0.60 * s], [-0.22 * s, 0.50 * s, 0.18 * s], 34, 32, 32);
 }
 
 // ============================================================================
@@ -949,44 +1031,252 @@ function buildL5TraversingRoot(
   return buildOrganicNerveRoot(pts, 0.056 * s, 0.76, 0.28);
 }
 
-/** Builds the Posterior Ligamentous Complex (PLC) supraspinous & interspinous band (torn in Burst-TLICS!). */
+function mergeSimpleGeos(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const valid = geos.filter((g) => (g.getAttribute('position')?.count ?? 0) > 0);
+  if (valid.length === 0) return new THREE.BufferGeometry();
+  if (valid.length === 1) return valid[0];
+
+  const posAll: number[] = [];
+  const normAll: number[] = [];
+  const uvAll: number[] = [];
+  for (const raw of valid) {
+    const g = raw.index ? raw.toNonIndexed() : raw;
+    const p = g.getAttribute('position');
+    const n = g.getAttribute('normal');
+    const uv = g.getAttribute('uv');
+    for (let i = 0; i < p.count; i++) {
+      posAll.push(p.getX(i), p.getY(i), p.getZ(i));
+      if (n) normAll.push(n.getX(i), n.getY(i), n.getZ(i));
+      else normAll.push(0, 1, 0);
+      if (uv) uvAll.push(uv.getX(i), uv.getY(i));
+      else uvAll.push(0, 0);
+    }
+    if (g !== raw) g.dispose();
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(posAll, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(normAll, 3));
+  out.setAttribute('uv', new THREE.Float32BufferAttribute(uvAll, 2));
+  return out;
+}
+
+/** Builds a smooth watertight tapered ribbon along 3D control points with rounded end-caps. */
+function buildWatertightRibbon(
+  points: THREE.Vector3[],
+  rStart: number,
+  rEnd: number,
+  radialSegs = 10,
+  pathSegs = 20,
+  frayAmp = 0
+): THREE.BufferGeometry {
+  const curve = new THREE.CatmullRomCurve3(points);
+  const frames = curve.computeFrenetFrames(pathSegs, false);
+
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  for (let i = 0; i <= pathSegs; i++) {
+    const t = i / pathSegs;
+    const pt = curve.getPointAt(t);
+    const N = frames.normals[i];
+    const B = frames.binormals[i];
+    const endTaper =
+      t < 0.08 ? Math.max(0.18, Math.sin((t / 0.08) * Math.PI * 0.5))
+      : t > 0.92 ? Math.max(0.15, Math.sin(((1 - t) / 0.08) * Math.PI * 0.5))
+      : 1.0;
+    const r = (rStart + (rEnd - rStart) * t) * endTaper;
+
+    for (let j = 0; j <= radialSegs; j++) {
+      const ang = (j / radialSegs) * Math.PI * 2;
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const fray = frayAmp > 0 && t > 0.65 ? frayAmp * ((t - 0.65) / 0.35) * Math.sin(ang * 3 + t * 18) : 0;
+      const rEff = Math.max(0.004, r + fray);
+      positions.push(
+        pt.x + (N.x * cosA + B.x * sinA) * rEff,
+        pt.y + (N.y * cosA + B.y * sinA) * rEff,
+        pt.z + (N.z * cosA + B.z * sinA) * rEff
+      );
+      uvs.push(t, j / radialSegs);
+    }
+  }
+
+  const stride = radialSegs + 1;
+  const p0 = new THREE.Vector3(positions[0], positions[1], positions[2]);
+  const p1 = new THREE.Vector3(positions[3], positions[4], positions[5]);
+  const p2 = new THREE.Vector3(positions[stride * 3], positions[stride * 3 + 1], positions[stride * 3 + 2]);
+  const triN = new THREE.Vector3().subVectors(p1, p0).cross(new THREE.Vector3().subVectors(p2, p0));
+  const outRef = p0.clone().sub(points[0]);
+  const flip = triN.dot(outRef) < 0;
+
+  for (let i = 0; i < pathSegs; i++) {
+    for (let j = 0; j < radialSegs; j++) {
+      const a = i * stride + j;
+      const b = a + 1;
+      const c = (i + 1) * stride + j;
+      const d = c + 1;
+      if (!flip) indices.push(a, b, c, b, d, c);
+      else indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  // Watertight rounded start & end pole caps
+  const startCenterIdx = positions.length / 3;
+  const startPt = points[0];
+  positions.push(startPt.x, startPt.y, startPt.z);
+  uvs.push(0, 0.5);
+  for (let j = 0; j < radialSegs; j++) {
+    if (!flip) indices.push(startCenterIdx, j + 1, j);
+    else indices.push(startCenterIdx, j, j + 1);
+  }
+
+  const endCenterIdx = positions.length / 3;
+  const endPt = points[points.length - 1];
+  positions.push(endPt.x, endPt.y, endPt.z);
+  uvs.push(1, 0.5);
+  const lastRing = pathSegs * stride;
+  for (let j = 0; j < radialSegs; j++) {
+    if (!flip) indices.push(endCenterIdx, lastRing + j, lastRing + j + 1);
+    else indices.push(endCenterIdx, lastRing + j + 1, lastRing + j);
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Builds crisp 3D crimson cortical burst fracture fissure ribbons hugging the collapsed,
+ * anteriorly wedged L5 vertebral body (anterior vertical split + right lateral compression
+ * cracks + superior collapsed endplate rim crack) for immediate multi-angle readability!
+ */
+function buildBurstCorticalFissures(scale = 1.0): THREE.BufferGeometry {
+  const s = scale;
+  const ribbons: THREE.BufferGeometry[] = [
+    // 1. Primary right anterolateral vertical comminuted burst split (highly visible from Sagittal & Posterolateral!)
+    buildWatertightRibbon(
+      [
+        new THREE.Vector3(-0.34 * s, -0.44 * s, 0.78 * s),
+        new THREE.Vector3(-0.46 * s, -0.58 * s, 0.72 * s),
+        new THREE.Vector3(-0.49 * s, -0.76 * s, 0.67 * s),
+        new THREE.Vector3(-0.44 * s, -0.98 * s, 0.72 * s),
+      ],
+      0.024 * s,
+      0.016 * s,
+      10,
+      18
+    ),
+    // 2. Oblique right lateral waist burst crack sweeping toward the middle-column retropulsion line
+    buildWatertightRibbon(
+      [
+        new THREE.Vector3(-0.48 * s, -0.56 * s, 0.70 * s),
+        new THREE.Vector3(-0.66 * s, -0.58 * s, 0.44 * s),
+        new THREE.Vector3(-0.70 * s, -0.64 * s, 0.16 * s),
+        new THREE.Vector3(-0.56 * s, -0.52 * s, -0.08 * s),
+      ],
+      0.022 * s,
+      0.015 * s,
+      10,
+      18
+    ),
+    // 3. Depressed superior anterior endplate cortical crush lip fissure
+    buildWatertightRibbon(
+      [
+        new THREE.Vector3(-0.56 * s, -0.34 * s, 0.24 * s),
+        new THREE.Vector3(-0.50 * s, -0.43 * s, 0.66 * s),
+        new THREE.Vector3(-0.14 * s, -0.49 * s, 0.86 * s),
+        new THREE.Vector3(0.30 * s, -0.46 * s, 0.80 * s),
+      ],
+      0.022 * s,
+      0.018 * s,
+      10,
+      20
+    ),
+    // 4. Midline anterior vertical axial-load burst split
+    buildWatertightRibbon(
+      [
+        new THREE.Vector3(-0.10 * s, -0.49 * s, 0.87 * s),
+        new THREE.Vector3(-0.04 * s, -0.68 * s, 0.85 * s),
+        new THREE.Vector3(0.06 * s, -0.92 * s, 0.88 * s),
+      ],
+      0.022 * s,
+      0.015 * s,
+      10,
+      16
+    ),
+  ];
+  const merged = mergeSimpleGeos(ribbons);
+  for (const r of ribbons) r.dispose();
+  return merged;
+}
+
+/** Builds the Posterior Ligamentous Complex (PLC) supraspinous, interspinous & flaval ribbons (torn in Burst-TLICS!). */
 function buildPosteriorLigamentousComplex(isTorn: boolean, scale = 1.0): THREE.BufferGeometry {
   const s = scale;
   if (!isTorn) {
-    const curve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(0, Y_L4_CENTER * s - 0.30 * s, -1.28 * s),
-      new THREE.Vector3(0, -0.14 * s, -1.24 * s),
-      new THREE.Vector3(0, Y_L5_CENTER * s - 0.14 * s, -1.22 * s),
-    ]);
-    const geo = new THREE.TubeGeometry(curve, 18, 0.045 * s, 12, false);
-    geo.computeVertexNormals();
-    return geo;
+    return buildWatertightRibbon(
+      [
+        new THREE.Vector3(0, Y_L4_CENTER * s - 0.30 * s, -1.28 * s),
+        new THREE.Vector3(0, -0.14 * s, -1.24 * s),
+        new THREE.Vector3(0, Y_L5_CENTER * s - 0.14 * s, -1.22 * s),
+      ],
+      0.045 * s,
+      0.045 * s,
+      12,
+      18
+    );
   }
 
-  // Torn frayed PLC supraspinous/interspinous ligament stumps across widened interspinous gap (TLICS +3 PLC!)
-  const upperCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, Y_L4_CENTER * s - 0.30 * s, -1.26 * s),
-    new THREE.Vector3(0.03 * s, 0.08 * s, -1.32 * s),
-    new THREE.Vector3(-0.04 * s, -0.06 * s, -1.40 * s),
-  ]);
-  const geo = new THREE.TubeGeometry(upperCurve, 18, 0.052 * s, 12, false);
-  const pos = geo.getAttribute('position');
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    if (y < 0.04 * s) {
-      const fray = (0.04 * s - y) * 0.28;
-      pos.setXYZ(
-        i,
-        x + Math.sin(z * 40 + y * 32) * fray,
-        y,
-        z + Math.cos(x * 38 + y * 28) * fray
-      );
-    }
-  }
-  geo.computeVertexNormals();
-  return geo;
+  // Torn frayed vivid crimson PLC ribbons across widened interspinous gap (TLICS +3 PLC!):
+  // 1) Upper torn supraspinous & interspinous stump whipping off L4 spinous process
+  const upperSupraspinous = buildWatertightRibbon(
+    [
+      new THREE.Vector3(0, Y_L4_CENTER * s - 0.24 * s, -1.24 * s),
+      new THREE.Vector3(-0.03 * s, 0.12 * s, -1.34 * s),
+      new THREE.Vector3(0.04 * s, -0.08 * s, -1.46 * s),
+    ],
+    0.052 * s,
+    0.028 * s,
+    12,
+    18,
+    0.016 * s
+  );
+  // 2) Lower torn supraspinous & interspinous stump recoiling off L5 spinous process (leaving clear widened tear gap!)
+  const lowerSupraspinous = buildWatertightRibbon(
+    [
+      new THREE.Vector3(0, Y_L5_CENTER * s - 0.26 * s, -1.18 * s),
+      new THREE.Vector3(0.03 * s, -0.66 * s, -1.28 * s),
+      new THREE.Vector3(-0.04 * s, -0.46 * s, -1.42 * s),
+    ],
+    0.050 * s,
+    0.026 * s,
+    12,
+    18,
+    0.016 * s
+  );
+  // 3) Torn interspinous / ligamentum flavum ribbon fluttering in the posterior interlaminar tension zone
+  const tornFlavum = buildWatertightRibbon(
+    [
+      new THREE.Vector3(-0.06 * s, 0.24 * s, -0.82 * s),
+      new THREE.Vector3(-0.10 * s, 0.02 * s, -0.98 * s),
+      new THREE.Vector3(-0.04 * s, -0.22 * s, -1.06 * s),
+    ],
+    0.042 * s,
+    0.022 * s,
+    10,
+    16,
+    0.014 * s
+  );
+
+  const merged = mergeSimpleGeos([upperSupraspinous, lowerSupraspinous, tornFlavum]);
+  upperSupraspinous.dispose();
+  lowerSupraspinous.dispose();
+  tornFlavum.dispose();
+  return merged;
 }
 
 // ============================================================================
@@ -1129,12 +1419,15 @@ function carveBilateralParsDefect(
   cutterGeo.computeVertexNormals();
   ensureTriplanarUvSimple(cutterGeo, 1.2);
 
+  const matA = new THREE.MeshStandardMaterial();
+  const matB = new THREE.MeshStandardMaterial();
+
   try {
     const evaluator = new Evaluator();
     evaluator.useGroups = true;
 
-    const boneBrush = new Brush(boneGeo, new THREE.MeshStandardMaterial());
-    const cutBrush = new Brush(cutterGeo, new THREE.MeshStandardMaterial());
+    const boneBrush = new Brush(boneGeo, matA);
+    const cutBrush = new Brush(cutterGeo, matB);
     boneBrush.updateMatrixWorld();
     cutBrush.updateMatrixWorld();
 
@@ -1150,12 +1443,14 @@ function carveBilateralParsDefect(
     postRes.geometry.dispose();
     cutterGeo.dispose();
     boneGeo.dispose();
+    matA.dispose();
+    matB.dispose();
 
-    // Subtle crimson stress-fracture shading around bilateral pars collar edges
-    shadeSurfaceZone(antSplit.cortical, new THREE.Vector3(-0.41 * s, 0.54 * s, -0.57 * s), 0.24 * s, '#ede5d6', '#c8424f', 0.78);
-    shadeSurfaceZone(antSplit.cortical, new THREE.Vector3(0.41 * s, 0.54 * s, -0.57 * s), 0.24 * s, '#ede5d6', '#c8424f', 0.78);
-    shadeSurfaceZone(postSplit.cortical, new THREE.Vector3(-0.41 * s, 0.54 * s, -0.57 * s), 0.24 * s, '#ede5d6', '#c8424f', 0.78);
-    shadeSurfaceZone(postSplit.cortical, new THREE.Vector3(0.41 * s, 0.54 * s, -0.57 * s), 0.24 * s, '#ede5d6', '#c8424f', 0.78);
+    // Vivid crimson stress-fracture shading around bilateral pars collar edges
+    shadeSurfaceZone(antSplit.cortical, new THREE.Vector3(-0.41 * s, 0.54 * s, -0.57 * s), 0.25 * s, '#ede5d6', '#d83f4c', 0.85);
+    shadeSurfaceZone(antSplit.cortical, new THREE.Vector3(0.41 * s, 0.54 * s, -0.57 * s), 0.25 * s, '#ede5d6', '#d83f4c', 0.85);
+    shadeSurfaceZone(postSplit.cortical, new THREE.Vector3(-0.41 * s, 0.54 * s, -0.57 * s), 0.25 * s, '#ede5d6', '#d83f4c', 0.85);
+    shadeSurfaceZone(postSplit.cortical, new THREE.Vector3(0.41 * s, 0.54 * s, -0.57 * s), 0.25 * s, '#ede5d6', '#d83f4c', 0.85);
 
     return {
       antCortical: antSplit.cortical,
@@ -1166,6 +1461,8 @@ function carveBilateralParsDefect(
   } catch {
     cutterGeo.dispose();
     boneGeo.dispose();
+    matA.dispose();
+    matB.dispose();
     return {
       antCortical: buildLumbarVertebraPart('L4', 'anterior', scale),
       antCancellous: null,
@@ -1193,41 +1490,45 @@ function carveL5BurstRetropulsion(
   const s = scale;
   const boneGeo = normalizeForCsg(l5BodyGeo);
 
-  // Sharp triangular-trapezoidal middle-column burst cutter carving the posterior-superior L5 wall
+  // Bold, sharp triangular-trapezoidal middle-column burst cutter carving the posterior-superior L5 wall
   const cutterSdf: SdfFn = (x, y, z) => {
-    // Tilted oblique fracture plane sloping down & posteriorly from mid-superior L5 endplate to mid-posterior wall
-    const dObliquePlane = (z - (0.14 * s + (y + 0.24 * s) * 0.62));
-    // Stay strictly posterior to anterior column and inside central-to-right canal-facing posterior wall
-    const dWidth = Math.abs(x + 0.03 * s) - 0.38 * s;
-    const dBottom = (-0.64 * s - y);
-    const dTop = (y - (-0.06 * s));
-    const dBack = (-0.36 * s - z);
-    let d = smax(dObliquePlane, dWidth, 0.035 * s);
-    d = smax(d, dBottom, 0.035 * s);
-    d = smax(d, dTop, 0.03 * s);
-    d = smax(d, dBack, 0.03 * s);
-    // Subtle organic cortical fracture line irregularity
-    d += 0.012 * s * Math.sin(x * 16 + y * 14) * Math.cos(z * 12);
+    // Steep oblique fracture plane sloping down & posteriorly from depressed superior L5 endplate to lower posterior wall
+    const dObliquePlane = z - (0.20 * s + (y + 0.24 * s) * 0.68);
+    // Wide enough across central & right-paracentral posterior wall to read unmistakably from all camera angles
+    const dWidth = Math.abs(x + 0.03 * s) - 0.42 * s;
+    const dBottom = -0.70 * s - y;
+    const dTop = y - -0.06 * s;
+    const dBack = -0.40 * s - z;
+    let d = smax(dObliquePlane, dWidth, 0.030 * s);
+    d = smax(d, dBottom, 0.030 * s);
+    d = smax(d, dTop, 0.026 * s);
+    d = smax(d, dBack, 0.026 * s);
+    // Subtle organic cortical fracture irregularity
+    d += 0.011 * s * Math.sin(x * 16 + y * 14) * Math.cos(z * 12);
     return d;
   };
 
+  // All 6 faces padded >= 5 voxels beyond max cutter extent
   const cutterGeo = extractSurfaceNets(
     cutterSdf,
-    [-0.52 * s, -0.76 * s, -0.44 * s],
-    [0.48 * s, 0.02 * s, 0.34 * s],
-    26,
-    24,
-    24
+    [-0.64 * s, -0.90 * s, -0.60 * s],
+    [0.58 * s, 0.12 * s, 0.46 * s],
+    30,
+    28,
+    28
   );
   const normCutter = normalizeForCsg(cutterGeo);
   cutterGeo.dispose();
+
+  const matA = new THREE.MeshStandardMaterial();
+  const matB = new THREE.MeshStandardMaterial();
 
   try {
     const evaluator = new Evaluator();
     evaluator.useGroups = true;
 
-    const boneBrush = new Brush(boneGeo, new THREE.MeshStandardMaterial());
-    const cutBrush = new Brush(normCutter, new THREE.MeshStandardMaterial());
+    const boneBrush = new Brush(boneGeo, matA);
+    const cutBrush = new Brush(normCutter, matB);
     boneBrush.updateMatrixWorld();
     cutBrush.updateMatrixWorld();
 
@@ -1241,10 +1542,21 @@ function carveL5BurstRetropulsion(
     fragRes.geometry.dispose();
     normCutter.dispose();
     boneGeo.dispose();
+    matA.dispose();
+    matB.dispose();
 
-    const burstCenter = new THREE.Vector3(-0.02 * s, -0.34 * s, -0.06 * s);
-    shadeSurfaceZone(hostSplit.cortical, burstCenter, 0.56 * s, '#ede5d6', '#c24652', 0.72);
-    shadeSurfaceZone(fragSplit.cortical, burstCenter, 0.48 * s, '#ede5d6', '#c94c57', 0.65);
+    // Vivid multi-zone crimson cortical burst fracture shading directly onto collapsed L5 host bone
+    shadeSurfaceZone(hostSplit.cortical, new THREE.Vector3(-0.02 * s, -0.32 * s, -0.04 * s), 0.56 * s, '#ede5d6', '#d83b48', 0.86);
+    shadeSurfaceZone(hostSplit.cortical, new THREE.Vector3(-0.34 * s, -0.48 * s, 0.62 * s), 0.46 * s, '#ede5d6', '#d9444e', 0.78);
+    shadeSurfaceZone(hostSplit.cortical, new THREE.Vector3(0.0, -0.44 * s, 0.46 * s), 0.48 * s, '#ede5d6', '#cc4a52', 0.68);
+    shadeSurfaceZone(fragSplit.cortical, new THREE.Vector3(-0.02 * s, -0.34 * s, -0.10 * s), 0.52 * s, '#ede5d6', '#e44b4b', 0.85);
+
+    const fragCount = fragSplit.cortical.getAttribute('position')?.count ?? 0;
+    if (fragCount <= 24) {
+      fragSplit.cortical.dispose();
+      fragSplit.cancellous.dispose();
+      throw new Error('Empty burst fragment');
+    }
 
     return {
       hostCortical: hostSplit.cortical,
@@ -1255,13 +1567,15 @@ function carveL5BurstRetropulsion(
   } catch {
     normCutter.dispose();
     boneGeo.dispose();
+    matA.dispose();
+    matB.dispose();
     const fallbackFrag = extractSurfaceNets(
-      (x, y, z) => sdEllipsoid(x, y, z, -0.02 * s, -0.36 * s, -0.16 * s, 0.28 * s, 0.19 * s, 0.13 * s),
-      [-0.38 * s, -0.60 * s, -0.34 * s],
-      [0.34 * s, -0.12 * s, 0.04 * s],
+      (x, y, z) => sdEllipsoid(x, y, z, -0.02 * s, -0.36 * s, -0.16 * s, 0.30 * s, 0.21 * s, 0.14 * s),
+      [-0.48 * s, -0.70 * s, -0.44 * s],
+      [0.44 * s, -0.04 * s, 0.14 * s],
+      24,
       22,
-      20,
-      20
+      22
     );
     return {
       hostCortical: l5BodyGeo.clone(),
@@ -1282,6 +1596,7 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
   const S = 1.0;
   const specs: SculptedPartSpec[] = [];
 
+  const isNormal = typeId === 'Normal';
   const isBulge = typeId === 'Disc-Bulge';
   const isProtrusion = typeId === 'Protrusion';
   const isExtrusion = typeId === 'Extrusion';
@@ -1290,7 +1605,7 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
   const isSpondy = typeId === 'Spondylolysis';
   const isBurst = typeId === 'Burst-TLICS';
 
-  const l4SlipZ = isSpondy ? 0.36 * S : 0;
+  const l4SlipZ = isSpondy ? 0.38 * S : 0;
 
   // --------------------------------------------------------------------------
   // 1. PRIMARY GROUP ('primary' = Vertebrae): L4 & L5 Osteology, Pars & Burst CSG
@@ -1312,7 +1627,7 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       displacedPos: [0, -0.04 * S, l4SlipZ],
       displacedRot: [0.05, 0, 0],
       explodePos: [0, 0.56 * S, 0.42 * S],
-      pinSublabel: 'Meyerding Grade II anterolisthesis (~30%)',
+      pinSublabel: 'Meyerding Grade II Anterior Slip (~30%)',
       isCutoutFragment: true,
       anatomicalGroup: 'primary',
     });
@@ -1322,11 +1637,11 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'L4 Detached Posterior Arch (Bilateral Pars Defect)',
       corticalGeo: parsCsg.postCortical,
       cancellousGeo: parsCsg.postCancellous,
-      colorHex: '#c84c57',
+      colorHex: '#e44b4b',
       defaultColorHex: '#ede5d6',
-      displacedPos: [0, 0.02 * S, -0.05 * S],
+      displacedPos: [0, 0.02 * S, -0.06 * S],
       explodePos: [0, 0.46 * S, -0.58 * S],
-      pinSublabel: 'Bilateral pars defect (Scottie Dog collar)',
+      pinSublabel: 'Bilateral CSG Pars Defect + Grade II Slip',
       isCutoutFragment: true,
       anatomicalGroup: 'primary',
     });
@@ -1358,6 +1673,8 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       cancellousGeo: null,
       colorHex: '#ede5d6',
       defaultColorHex: '#ede5d6',
+      displacedPos: isBurst ? [0, -0.07 * S, 0.04 * S] : [0, 0, 0],
+      displacedRot: isBurst ? [0.09, 0, 0] : [0, 0, 0],
       explodePos: [0, 0.56 * S, 0.14 * S],
       anatomicalGroup: 'primary',
     });
@@ -1372,41 +1689,59 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       cancellousGeo: null,
       colorHex: '#dfd7c8',
       defaultColorHex: '#dfd7c8',
-      opacity: 0.28,
+      opacity: 0.26,
+      displacedPos: isBurst ? [0, -0.02 * S, 0.02 * S] : [0, 0, 0],
+      displacedRot: isBurst ? [0.09, 0, 0] : [0, 0, 0],
       explodePos: [0, 0.56 * S, -0.52 * S],
       anatomicalGroup: 'primary',
     });
 
     if (isBurst) {
-      // Real three-bvh-csg L5 Vertebral Body Burst Fracture + Sharp Retropulsed Posterior Wall Wedge!
-      const l5BaseAnt = buildLumbarVertebraPart('L5', 'anterior', S);
-      const burstCsg = carveL5BurstRetropulsion(l5BaseAnt, S);
-      l5BaseAnt.dispose();
+      // Real three-bvh-csg Collapsed & Anteriorly Wedged L5 Burst Body + Bold Retropulsed Middle-Column Wedge!
+      const l5BurstAnt = buildLumbarVertebraPart('L5', 'burst-anterior', S);
+      const burstCsg = carveL5BurstRetropulsion(l5BurstAnt, S);
+      l5BurstAnt.dispose();
 
       specs.push({
         id: 'l5-burst-host',
-        label: 'L5 Vertebral Body (Burst Fracture Bed)',
+        label: 'L5 Collapsed Burst Body (Anterior Wedge)',
         corticalGeo: burstCsg.hostCortical,
         cancellousGeo: burstCsg.hostCancellous,
         colorHex: '#ede5d6',
         defaultColorHex: '#ede5d6',
-        displacedPos: [0, -0.05 * S, 0.05 * S],
-        displacedScale: [1.03, 0.90, 1.03],
+        displacedPos: [0, -0.04 * S, 0.04 * S],
+        displacedScale: [1.04, 0.92, 1.03],
         explodePos: [0, -0.62 * S, 0.20 * S],
+        pinSublabel: 'Collapsed Wedged L5 Burst Body',
+        anatomicalGroup: 'primary',
+      });
+
+      // Vivid sculpted crimson cortical burst fracture fissures across collapsed anterior/lateral L5 body
+      specs.push({
+        id: 'l5-burst-fissures',
+        label: 'L5 Comminuted Cortical Burst Fissures',
+        corticalGeo: buildBurstCorticalFissures(S),
+        cancellousGeo: null,
+        colorHex: '#e44b4b',
+        defaultColorHex: '#e44b4b',
+        displacedPos: [0, -0.04 * S, 0.05 * S],
+        displacedScale: [1.04, 0.92, 1.03],
+        explodePos: [-0.22 * S, -0.62 * S, 0.34 * S],
+        isPathologyAccent: true,
         anatomicalGroup: 'primary',
       });
 
       specs.push({
         id: 'l5-retropulsed-fragment',
-        label: 'Retropulsed Posterior Cortical Wall Fragment',
+        label: 'Retropulsed Posterior Cortical Wall Wedge',
         corticalGeo: burstCsg.fragCortical,
         cancellousGeo: burstCsg.fragCancellous,
-        colorHex: '#d44854',
-        defaultColorHex: '#ede5d6',
-        displacedPos: [0, 0.05 * S, -0.25 * S],
-        displacedRot: [0.18, 0, 0],
-        explodePos: [0, -0.34 * S, -0.64 * S],
-        pinSublabel: 'Retropulsed wall (TLICS middle column)',
+        colorHex: '#e44b4b',
+        defaultColorHex: '#e44b4b',
+        displacedPos: [0, 0.03 * S, -0.34 * S],
+        displacedRot: [0.22, 0, 0],
+        explodePos: [0, -0.34 * S, -0.68 * S],
+        pinSublabel: 'Retropulsed Middle-Column Wedge',
         isPathologyAccent: true,
         isCutoutFragment: true,
         anatomicalGroup: 'primary',
@@ -1421,23 +1756,23 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
         cancellousGeo: null,
         colorHex: '#dfd7c8',
         defaultColorHex: '#dfd7c8',
-        opacity: 0.28,
+        opacity: 0.24,
         explodePos: [0, -0.60 * S, -0.54 * S],
         anatomicalGroup: 'primary',
       });
 
-      // Torn Posterior Ligamentous Complex (PLC — supraspinous/interspinous ligament disruption = +3 TLICS!)
+      // Vivid crimson torn Posterior Ligamentous Complex ribbons (supraspinous/interspinous/flavum = +3 TLICS!)
       specs.push({
         id: 'plc-torn',
         label: 'Disrupted Posterior Ligamentous Complex (PLC)',
         corticalGeo: buildPosteriorLigamentousComplex(true, S),
         cancellousGeo: null,
-        colorHex: '#d44854',
-        defaultColorHex: '#d44854',
-        displacedPos: [0, 0.08 * S, -0.12 * S],
-        displacedRot: [0.22, 0, 0],
-        explodePos: [0, 0, -0.82 * S],
-        pinSublabel: 'PLC disruption (+3 TLICS)',
+        colorHex: '#e44b4b',
+        defaultColorHex: '#e44b4b',
+        displacedPos: [0, 0.04 * S, -0.10 * S],
+        displacedRot: [0.14, 0, 0],
+        explodePos: [0, 0, -0.86 * S],
+        pinSublabel: 'Torn PLC (TLICS +3)',
         isPathologyAccent: true,
         isCutoutFragment: true,
         anatomicalGroup: 'primary',
@@ -1465,7 +1800,7 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
         cancellousGeo: null,
         colorHex: '#dfd7c8',
         defaultColorHex: '#dfd7c8',
-        opacity: 0.28,
+        opacity: 0.24,
         explodePos: [0, -0.58 * S, -0.52 * S],
         anatomicalGroup: 'primary',
       });
@@ -1490,16 +1825,17 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
 
   // --------------------------------------------------------------------------
   // 2. SECONDARY GROUP ('secondary' = Disc & Nerves): Annulus, Nucleus, Herniations,
-  //    Thecal Sac (Cauda Equina), Bilateral L4 Exiting & L5 Traversing Roots
+  //    Translucent Ivory Thecal Sac, Bilateral L4 Exiting & L5 Traversing Roots
   // --------------------------------------------------------------------------
   const discOpts: DiscShapeOptions = {
-    bulgeRadial: isBulge ? 0.14 : 0,
-    heightScale: isBulge ? 0.88 : isSpondy ? 0.86 : isBurst ? 0.92 : 1.0,
+    bulgeRadial: isBulge ? 0.15 : 0,
+    heightScale: isBulge ? 0.88 : isSpondy ? 0.86 : isBurst ? 0.86 : 1.0,
     posteriorShearZ: isSpondy ? l4SlipZ * 0.62 : 0,
     annularTearNotch: isSequestration,
+    burstConform: isBurst,
   };
 
-  // Translucent fibrocartilaginous Annulus Fibrosus (#c9d4dc) revealing the inner gel Nucleus Pulposus!
+  // Calm slate-blue parent Annulus Fibrosus (#6a88a8) contrasting sharply with coral-crimson herniations (#e84550)!
   const annulusGeo = buildIntervertebralDisc(false, S, discOpts);
   specs.push({
     id: 'l4-l5-annulus',
@@ -1508,44 +1844,53 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       : 'L4–L5 Annulus Fibrosus',
     corticalGeo: annulusGeo,
     cancellousGeo: null,
-    colorHex: isBulge ? '#d69c84' : '#c9d4dc',
-    defaultColorHex: isBulge ? '#d69c84' : '#c9d4dc',
-    opacity: isBulge ? 0.56 : 0.44,
-    displacedPos: isBulge ? [0, 0, -0.05 * S] : [0, 0, 0],
-    displacedScale: isBulge ? [1.05, 0.94, 1.08] : [1, 1, 1],
+    colorHex: isBulge ? '#e84550' : '#6a88a8',
+    defaultColorHex: isBulge ? '#e84550' : '#6a88a8',
+    opacity: isBulge ? 0.58 : 0.46,
+    displacedPos: isBulge ? [0, 0, -0.06 * S] : isBurst ? [0, -0.03 * S, 0.02 * S] : [0, 0, 0],
+    displacedScale: isBulge ? [1.06, 0.94, 1.09] : [1, 1, 1],
     explodePos: [0, 0, 0.24 * S],
-    pinSublabel: isBulge ? 'Broad symmetric bulge (> 90°)' : undefined,
+    pinSublabel: isBulge
+      ? 'Symmetric Bulge (> 25% / > 90°)'
+      : isSequestration
+        ? 'Parent Annular Exit Fissure'
+        : isSpondy
+          ? 'Sheared L4–L5 Disc (Pseudo-Bulge)'
+          : isNormal
+            ? 'Intact Slate-Blue Annulus'
+            : undefined,
     isPathologyAccent: isBulge,
     isCutoutFragment: isBulge,
     anatomicalGroup: 'secondary',
   });
 
-  // Inner gel-like Nucleus Pulposus (#6baed6 hydrated vs slightly desiccated in degenerative states)
+  // Inner gel-like Nucleus Pulposus (#5582ac hydrated vs slightly desiccated in degenerative states)
   const nucleusGeo = buildIntervertebralDisc(true, S, discOpts);
   specs.push({
     id: 'l4-l5-nucleus',
     label: 'L4–L5 Nucleus Pulposus',
     corticalGeo: nucleusGeo,
     cancellousGeo: null,
-    colorHex: isBulge || isSequestration ? '#548bb3' : '#6baed6',
-    defaultColorHex: isBulge || isSequestration ? '#548bb3' : '#6baed6',
+    colorHex: isBulge || isSequestration ? '#496e94' : '#5b8ab8',
+    defaultColorHex: isBulge || isSequestration ? '#496e94' : '#5b8ab8',
+    displacedPos: isBurst ? [0, -0.03 * S, 0.02 * S] : [0, 0, 0],
     explodePos: [0, 0, 0.24 * S],
     anatomicalGroup: 'secondary',
   });
 
-  // Focal Herniation Pathology Meshes (Protrusion / Extrusion / Sequestration / Far-Lateral)
+  // Vivid Glowing Coral-Crimson Focal Disc Herniation Pathology Meshes (#e84550, isPathologyAccent: true)
   if (isProtrusion) {
     specs.push({
       id: 'disc-protrusion',
       label: 'Broad-Based Posterolateral Disc Protrusion',
       corticalGeo: buildFocalHerniationMesh('Protrusion', S),
       cancellousGeo: null,
-      colorHex: '#d65c66',
-      defaultColorHex: '#d65c66',
-      displacedPos: [-0.03 * S, 0, -0.09 * S],
-      displacedScale: [1.05, 1.04, 1.14],
+      colorHex: '#e84550',
+      defaultColorHex: '#e84550',
+      displacedPos: [-0.04 * S, 0, -0.10 * S],
+      displacedScale: [1.06, 1.04, 1.14],
       explodePos: [-0.28 * S, 0, -0.34 * S],
-      pinSublabel: 'Base wider than dome (subarticular)',
+      pinSublabel: 'Broad-Based Protrusion · Base > Dome',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
@@ -1556,12 +1901,12 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Narrow-Necked Caudally Migrated Disc Extrusion',
       corticalGeo: buildFocalHerniationMesh('Extrusion', S),
       cancellousGeo: null,
-      colorHex: '#d44250',
-      defaultColorHex: '#d44250',
+      colorHex: '#e84550',
+      defaultColorHex: '#e84550',
       displacedPos: [-0.04 * S, -0.10 * S, -0.11 * S],
       displacedScale: [1.08, 1.10, 1.12],
       explodePos: [-0.34 * S, -0.22 * S, -0.44 * S],
-      pinSublabel: 'Dome > neck · caudal migration',
+      pinSublabel: 'Caudal Extrusion · Compresses L5 Root',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
@@ -1572,12 +1917,12 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Free Sequestered Epidural Disc Fragment',
       corticalGeo: buildFocalHerniationMesh('Sequestration', S),
       cancellousGeo: null,
-      colorHex: '#d44250',
-      defaultColorHex: '#d44250',
-      displacedPos: [-0.04 * S, -0.20 * S, -0.12 * S],
+      colorHex: '#e84550',
+      defaultColorHex: '#e84550',
+      displacedPos: [-0.04 * S, -0.18 * S, -0.12 * S],
       displacedRot: [0.14, 0.16, -0.12],
       explodePos: [-0.38 * S, -0.38 * S, -0.52 * S],
-      pinSublabel: 'Free detached epidural fragment',
+      pinSublabel: 'Detached Free Fragment · Compresses L5',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
@@ -1588,51 +1933,63 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Far-Lateral / Foraminal Disc Herniation',
       corticalGeo: buildFocalHerniationMesh('Far-Lateral', S),
       cancellousGeo: null,
-      colorHex: '#d44250',
-      defaultColorHex: '#d44250',
+      colorHex: '#e84550',
+      defaultColorHex: '#e84550',
       displacedPos: [-0.10 * S, 0.08 * S, -0.06 * S],
       displacedScale: [1.10, 1.08, 1.08],
       explodePos: [-0.62 * S, 0.16 * S, -0.28 * S],
-      pinSublabel: 'Foraminal / extraforaminal (hits exiting L4)',
+      pinSublabel: 'Far-Lateral Herniation · Hits Exiting L4',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
   }
 
-  // Thecal Sac (Cauda Equina) with authentic focal ventral/anterolateral compression indentation
+  // Translucent Ivory Thecal Sac (Cauda Equina) visibly indented/flattened by retropulsion & herniations!
   let thecalIndent: ThecalIndent | undefined;
   if (isBulge) {
-    thecalIndent = { x: 0, y: 0, z: -0.24, rx: 0.28, ry: 0.22, depth: 0.075 };
+    thecalIndent = { x: 0, y: 0, z: -0.24, rx: 0.28, ry: 0.22, depth: 0.10 };
   } else if (isProtrusion) {
-    thecalIndent = { x: -0.17, y: -0.02, z: -0.26, rx: 0.18, ry: 0.18, depth: 0.085 };
+    thecalIndent = { x: -0.17, y: -0.02, z: -0.26, rx: 0.18, ry: 0.18, depth: 0.10 };
   } else if (isExtrusion) {
-    thecalIndent = { x: -0.18, y: -0.22, z: -0.28, rx: 0.18, ry: 0.24, depth: 0.115 };
+    thecalIndent = { x: -0.18, y: -0.22, z: -0.28, rx: 0.19, ry: 0.26, depth: 0.14 };
   } else if (isSequestration) {
-    thecalIndent = { x: -0.17, y: -0.44, z: -0.28, rx: 0.16, ry: 0.22, depth: 0.095 };
+    thecalIndent = { x: -0.17, y: -0.46, z: -0.28, rx: 0.17, ry: 0.24, depth: 0.12 };
   } else if (isBurst) {
-    thecalIndent = { x: -0.02, y: -0.34, z: -0.26, rx: 0.26, ry: 0.26, depth: 0.175 };
+    // Dramatic deep flattening/indentation of anterior thecal sac right where retropulsed L5 wedge strikes!
+    thecalIndent = { x: -0.02, y: -0.34, z: -0.24, rx: 0.29, ry: 0.29, depth: 0.25 };
   }
 
   const thecalGeo = buildThecalSac(S, thecalIndent, l4SlipZ);
-  if (isBurst) {
-    shadeSurfaceZone(thecalGeo, new THREE.Vector3(-0.02 * S, -0.34 * S, -0.28 * S), 0.34 * S, '#e8d59e', '#d44250', 0.85);
-  } else if (isBulge) {
-    shadeSurfaceZone(thecalGeo, new THREE.Vector3(0, 0, -0.26 * S), 0.28 * S, '#e8d59e', '#d67c68', 0.52);
-  }
   specs.push({
     id: 'thecal-sac',
     label: isBurst ? 'Thecal Sac / Cauda Equina (Canal Compromise)' : 'Thecal Sac (Cauda Equina)',
     corticalGeo: thecalGeo,
     cancellousGeo: null,
-    colorHex: '#e8d59e',
-    defaultColorHex: '#e8d59e',
+    colorHex: '#efe2bc',
+    defaultColorHex: '#efe2bc',
+    opacity: 0.46,
     explodePos: [0, 0, -0.24 * S],
+    pinSublabel: isBurst
+      ? 'Flattened Thecal Sac (> 40% Canal)'
+      : isBulge
+        ? 'Broad Ventral Thecal Flattening'
+        : isNormal
+          ? 'Uncompressed Schizas Grade A Sac'
+          : undefined,
     anatomicalGroup: 'secondary',
   });
 
-  // Bilateral L4 Exiting Nerve Roots (Right L4 compressed in Far-Lateral!)
+  // Bilateral L4 Exiting Nerve Roots (Pale ivory base + warm amber-crimson compression tint when impinged!)
   const rightL4Geo = buildL4ExitingRoot('right', S, isFarLateral);
+  if (isFarLateral) {
+    // Highlight compressed L4 DRG + distal irritated root tip in warm amber-crimson against pale-ivory proximal root
+    shadeSurfaceZone(rightL4Geo, new THREE.Vector3(-0.62 * S, 0.34 * S, -0.40 * S), 0.36 * S, '#ede4c8', '#e8523c', 0.94);
+    shadeSurfaceZone(rightL4Geo, new THREE.Vector3(-1.02 * S, 0.04 * S, -0.20 * S), 0.44 * S, '#ede4c8', '#f0863a', 0.88);
+  } else if (isSpondy) {
+    // Subtle bilateral craniocaudal foraminal impingement tint beneath forward-slipped L4 pedicle
+    shadeSurfaceZone(rightL4Geo, new THREE.Vector3(-0.58 * S, 0.25 * S, -0.31 * S), 0.30 * S, '#ede4c8', '#e87a3c', 0.78);
+  }
   specs.push({
     id: 'right-l4-exiting-root',
     label: isFarLateral
@@ -1640,12 +1997,15 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
       : 'Right Exiting L4 Nerve Root',
     corticalGeo: rightL4Geo,
     cancellousGeo: null,
-    colorHex: isFarLateral ? '#d94452' : '#e8d59e',
-    defaultColorHex: isFarLateral ? '#d94452' : '#e8d59e',
+    colorHex: isFarLateral ? '#f07c38' : '#ede4c8',
+    defaultColorHex: '#ede4c8',
     displacedPos: isFarLateral ? [-0.05 * S, 0.08 * S, -0.08 * S] : [0, 0, 0],
     explodePos: [-0.34 * S, 0.16 * S, -0.18 * S],
-    pinSublabel: isFarLateral ? 'Exiting L4 compressed (far-lateral rule)' : undefined,
-    isPathologyAccent: isFarLateral,
+    pinSublabel: isFarLateral
+      ? 'Compressed Exiting L4 Root (DRG)'
+      : isNormal
+        ? 'Exiting L4 Root (Under L4 Pedicle)'
+        : undefined,
     anatomicalGroup: 'secondary',
   });
 
@@ -1654,8 +2014,8 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
     label: 'Left Exiting L4 Nerve Root',
     corticalGeo: buildL4ExitingRoot('left', S, false),
     cancellousGeo: null,
-    colorHex: '#e8d59e',
-    defaultColorHex: '#e8d59e',
+    colorHex: '#ede4c8',
+    defaultColorHex: '#ede4c8',
     explodePos: [0.34 * S, 0.16 * S, -0.18 * S],
     anatomicalGroup: 'secondary',
   });
@@ -1670,15 +2030,22 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
         : 'none';
   const rightL5Compressed = l5Mode !== 'none';
 
+  const rightL5Geo = buildL5TraversingRoot('right', S, l5Mode);
+  if (rightL5Compressed) {
+    // Vivid warm amber-crimson impingement tint at focal compression site & distal irritated nerve root tip
+    const hitY = l5Mode === 'protrusion' ? -0.06 * S : l5Mode === 'extrusion' ? -0.34 * S : -0.50 * S;
+    shadeSurfaceZone(rightL5Geo, new THREE.Vector3(-0.34 * S, hitY, -0.44 * S), 0.36 * S, '#ede4c8', '#e84d3c', 0.94);
+    shadeSurfaceZone(rightL5Geo, new THREE.Vector3(-0.90 * S, -0.98 * S, -0.22 * S), 0.50 * S, '#ede4c8', '#f28c38', 0.88);
+  }
   specs.push({
     id: 'right-l5-traversing-root',
     label: rightL5Compressed
       ? 'Right Traversing L5 Nerve Root (Compressed!)'
       : 'Right Traversing L5 Nerve Root',
-    corticalGeo: buildL5TraversingRoot('right', S, l5Mode),
+    corticalGeo: rightL5Geo,
     cancellousGeo: null,
-    colorHex: rightL5Compressed ? '#d94452' : '#e8d59e',
-    defaultColorHex: rightL5Compressed ? '#d94452' : '#e8d59e',
+    colorHex: rightL5Compressed ? '#f07c38' : '#ede4c8',
+    defaultColorHex: '#ede4c8',
     displacedPos:
       l5Mode === 'extrusion'
         ? [-0.07 * S, -0.02 * S, -0.12 * S]
@@ -1688,8 +2055,18 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
             ? [-0.04 * S, 0, -0.07 * S]
             : [0, 0, 0],
     explodePos: [-0.34 * S, -0.18 * S, -0.22 * S],
-    pinSublabel: rightL5Compressed ? 'Traversing L5 compressed (paracentral rule)' : undefined,
-    isPathologyAccent: rightL5Compressed,
+    pinSublabel:
+      l5Mode === 'protrusion'
+        ? 'Impinged Traversing L5 Root'
+        : l5Mode === 'extrusion'
+          ? 'Compressed L5 Root (Lee Grade 3)'
+          : l5Mode === 'sequestration'
+            ? 'Compressed Right Traversing L5 Root'
+            : isFarLateral
+              ? 'Spared Traversing L5 Root'
+              : isNormal
+                ? 'Traversing L5 Root (Lateral Recess)'
+                : undefined,
     anatomicalGroup: 'secondary',
   });
 
@@ -1698,8 +2075,8 @@ export function buildSpinePartSpecs(typeId: string): SculptedPartSpec[] {
     label: 'Left Traversing L5 Nerve Root',
     corticalGeo: buildL5TraversingRoot('left', S, 'none'),
     cancellousGeo: null,
-    colorHex: '#e8d59e',
-    defaultColorHex: '#e8d59e',
+    colorHex: '#ede4c8',
+    defaultColorHex: '#ede4c8',
     explodePos: [0.34 * S, -0.18 * S, -0.22 * S],
     anatomicalGroup: 'secondary',
   });

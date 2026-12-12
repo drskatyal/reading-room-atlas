@@ -208,9 +208,9 @@ export const SPINE_STUDIO_DEF: Studio3DDefinition = {
       whatItMeans:
         'Surgical spine emergency — always quantify % canal compromise, kyphotic angulation, vertical laminar fracture (risk of entrapped dural tear/cauda equina rootlets!), and explicit TLICS component breakdown.',
       fragments: [
-        'L5 Burst Fracture Host Body',
-        'Retropulsed Posterior Cortical Wall',
-        'Torn PLC (+3 TLICS) & Indented Thecal Sac',
+        'Collapsed Wedged L5 Body & Burst Fissures',
+        'Retropulsed Middle-Column Wedge',
+        'Torn PLC (TLICS +3) & Flattened Thecal Sac',
       ],
     },
   ],

@@ -205,6 +205,12 @@
   border-color: var(--v2-gold-line);
 }
 
+.v2-icon-btn:disabled {
+  opacity: 0.36;
+  cursor: default;
+  pointer-events: none;
+}
+
 .v2-s3d-quiz-btn {
   height: 30px;
   padding: 0 11px;
@@ -975,7 +981,7 @@
   color: var(--v2-ink-2);
 }
 
-/* Margin Leader Callouts (ONLY when user toggles Labels 'N', cleanly outside silhouette) */
+/* Editorial Pathology-First Margin Leader Callouts (clamped cleanly in outer margins) */
 .v2-s3d-leaders-svg {
   position: absolute;
   inset: 0;
@@ -990,35 +996,78 @@
   z-index: 14;
   pointer-events: none;
   transform: translateY(-50%);
-  max-width: 210px;
+  max-width: 168px;
   display: flex;
   flex-direction: column;
   gap: 2px;
+  padding: 3px 6px;
+  border-radius: 3px;
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(4px);
+  text-shadow: 0 1px 10px rgba(4, 6, 11, 0.92);
 }
 
 .v2-s3d-margin-label.is-left {
-  left: 24px;
+  left: 16px;
   text-align: left;
 }
 
 .v2-s3d-margin-label.is-right {
-  right: 24px;
+  right: 16px;
   text-align: right;
+}
+
+.v2-s3d-margin-label.is-pathology.is-left {
+  padding-left: 8px;
+  border-left: 2px solid rgba(240, 90, 94, 0.75);
+  border-radius: 0 3px 3px 0;
+}
+
+.v2-s3d-margin-label.is-pathology.is-right {
+  padding-right: 8px;
+  border-right: 2px solid rgba(240, 90, 94, 0.75);
+  border-radius: 3px 0 0 3px;
 }
 
 .v2-s3d-margin-name {
   font-family: var(--v2-font-sans);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
-  color: var(--v2-ink-1);
+  line-height: 1.28;
+  color: rgba(242, 237, 228, 0.9);
   letter-spacing: 0.01em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.v2-s3d-margin-label.is-pathology .v2-s3d-margin-name {
+  font-family: var(--v2-font-mono);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.3;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--v2-ink-1);
 }
 
 .v2-s3d-margin-sub {
   font-family: var(--v2-font-mono);
-  font-size: 10px;
-  color: var(--v2-gold);
-  letter-spacing: 0.06em;
+  font-size: 9.5px;
+  line-height: 1.32;
+  color: var(--v2-ink-2);
+  letter-spacing: 0.03em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.v2-s3d-margin-label.is-pathology .v2-s3d-margin-sub {
+  color: rgba(240, 152, 155, 0.88);
 }
 
 /* Quiet Bottom-Left Hover Readout & Restore Control */

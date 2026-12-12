@@ -20,7 +20,7 @@ export const PELVIS_STUDIO_DEF: Studio3DDefinition = {
     { id: 'ap', label: 'AP Pelvic Ring', pos: [0.0, 0.42, 6.20], target: [0.0, 0.02, 0.0] },
     { id: 'inlet', label: 'Pelvic Inlet', pos: [0.0, 4.45, 4.25], target: [0.0, 0.02, -0.08] },
     { id: 'outlet', label: 'Pelvic Outlet', pos: [0.0, -3.65, 5.05], target: [0.0, 0.08, 0.0] },
-    { id: 'judet', label: 'Judet Acetabular Oblique', pos: [-4.85, 0.85, -2.55], target: [-0.65, -0.05, 0.0] },
+    { id: 'judet', label: 'Judet Acetabular Oblique', pos: [-4.95, 0.68, -1.65], target: [-0.85, -0.16, -0.05] },
   ],
   classification: {
     whyUsed:

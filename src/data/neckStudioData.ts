@@ -9,7 +9,7 @@ export const NECK_STUDIO_DEF: Studio3DDefinition = {
   titlePrefix: 'Suprahyoid ',
   titleItalic: 'Deep Neck Spaces 3D',
   tagline:
-    'Open-Axial Suprahyoid Fascial Atlas with the Golden Parapharyngeal Space (PPS) Fat Compass, Carotid Bifurcation Lyre Sign, Stylomandibular Tunnel & 6 Fellowship Pathologies',
+    'Axial-CT-to-3D Suprahyoid Fascial Atlas with Translucent Neck Contour, Slender Prestyloid PPS Fat Compass, 3D Displacement Vector Arrows, Lyre Sign & 6 Fellowship Pathologies',
   displacedLabel: 'Open Cut-Out',
   reducedLabel: 'Closed Shell',
   xrayLabel: 'Computed Radiograph',
@@ -17,10 +17,10 @@ export const NECK_STUDIO_DEF: Studio3DDefinition = {
   realCaseTitle: 'Clinical Head & Neck Correlation · Suprahyoid Contrast-Enhanced Neck CT',
   audioUrl: '/audio/curriculum/headneck-deep-spaces/slide-01.mp3',
   cameras: [
-    { id: 'axial34', label: 'Suprahyoid 3/4 Overview', pos: [-0.38, 3.65, 3.60], target: [-0.08, -0.04, 0.02] },
-    { id: 'topAxial', label: 'Pure Axial CECT Plane', pos: [0.0, 5.25, 0.72], target: [0.0, 0.0, 0.0] },
-    { id: 'lateral', label: 'Carotid Bifurcation Lateral', pos: [-4.75, 0.78, 0.62], target: [-0.52, 0.0, -0.18] },
-    { id: 'anterior', label: 'Airway & Mandible Anterior', pos: [-0.12, 0.72, 5.05], target: [0.0, -0.02, 0.0] },
+    { id: 'axial34', label: 'Suprahyoid 3/4 Axial Slab', pos: [0.35, 3.35, 2.35], target: [0.0, 0.0, 0.0] },
+    { id: 'topAxial', label: 'Pure Axial CECT Plane', pos: [0.0, 4.15, 0.28], target: [0.0, 0.0, 0.0] },
+    { id: 'lateral', label: 'Carotid & Stylomandibular Oblique', pos: [-3.2, 1.35, 1.45], target: [-0.45, 0.0, -0.1] },
+    { id: 'anterior', label: 'Airway & Mandible Anterior', pos: [0.0, 1.2, 3.65], target: [0.0, 0.0, 0.0] },
   ],
   classification: {
     whyUsed:
@@ -41,23 +41,23 @@ export const NECK_STUDIO_DEF: Studio3DDefinition = {
       kicker: 'BASELINE · SUPRAHYOID FASCIAL COMPASS',
       title: 'Normal Suprahyoid Deep Neck Spaces',
       shortSubtitle:
-        'Symmetric golden PPS fat triangles, horseshoe mandible, C2–C3 vertebra, styloid landmarks, patent airway & paired carotid sheath bundles.',
+        'Axial-CT-to-3D neck slab: slender prestyloid PPS fat clefts, sleek mandible, C2–C3 with spinal cord, styloids, pharyngeal constrictor & carotid sheath.',
       definition:
-        'Normal open-axial suprahyoid neck anatomy anchored by the central triangular prestyloid parapharyngeal space (PPS) fat pads, flanked anterolaterally by the masticator muscle sling around the mandibular ramus, posterolaterally by the superficial and deep parotid lobes traversing the stylomandibular tunnel, medially by the pharyngeal mucosal space and palatine tonsils, and posteriorly by the poststyloid carotid sheath (ICA, ECA, IJV, CN X) and retropharyngeal/perivertebral spaces.',
+        'Normal axial-CT-to-3D suprahyoid neck slab grounded inside a translucent outer soft-tissue neck contour, anchored centrally by slender curved prestyloid parapharyngeal space (PPS) fat clefts, flanked anterolaterally by masseter and medial pterygoid sheets hugging the mandibular rami, posterolaterally by comma-shaped parotid glands with intraparotid retromandibular veins traversing the stylomandibular tunnel, medially by the superior pharyngeal constrictor, hollow airway lumen, and palatine tonsils, and posteriorly by translucent carotid sheaths (ICA, ECA, IJV, CN X), paired longus colli prevertebral muscles, and C2–C3 enclosing the cervical spinal cord.',
       onImaging: [
-        'Axial CECT / T1 MRI: crisp symmetric triangular golden-bright prestyloid PPS fat pads serve as the master radiologic compass of the suprahyoid neck.',
-        'Styloid process divides prestyloid PPS fat anteriorly from the poststyloid carotid sheath (ICA medial, IJV posterolateral, CN X in the posterior groove).',
-        'Retropharyngeal space forms a virtual midline slit between the posterior pharyngeal wall and the paired prevertebral longus colli/capitis muscles hugging C2–C3.',
+        'Axial CECT / T1 MRI: crisp symmetric slender triangular prestyloid PPS fat clefts serve as the master radiologic compass of the suprahyoid neck.',
+        'Styloid process and stylomandibular band divide prestyloid PPS fat anteriorly from the poststyloid carotid sheath (ICA medial, IJV posterolateral, CN X in the posterior groove).',
+        'Retropharyngeal space forms a virtual midline slit between the superior pharyngeal constrictor wall and the paired prevertebral longus colli muscles hugging C2–C3.',
       ],
       whatItMeans:
-        'Master the normal symmetry of the two golden PPS fat triangles first — switch to Pure Axial CECT Plane or toggle Primary (Bones & Airway) vs Secondary (Spaces & Masses) to memorize every compartment wall before exploring the 6 pathologies.',
+        'Master the normal symmetry of the two slender PPS fat clefts first — switch to Pure Axial CECT Plane or toggle Primary (Bones, Contour & PPS Fat) vs Secondary (Fascial Spaces & Masses) to memorize every compartment wall before exploring the 6 pathologies.',
       fragments: [
-        'Mandible (Horseshoe Body & Rami)',
-        'C2–C3 Cervical Vertebra & Arch',
-        'Bilateral Styloid Processes',
-        'Oropharyngeal Airway Column',
-        'Golden Prestyloid PPS Fat Triangles',
-        'Parotid, Masticator & Carotid Bundles',
+        'Suprahyoid Neck Soft-Tissue Contour',
+        'Mandible (Arch & Ascending Rami)',
+        'C2–C3 Vertebra & Cervical Spinal Cord',
+        'Styloid Processes & Stylomandibular Band',
+        'Superior Pharyngeal Constrictor & Airway',
+        'Prestyloid PPS Fat, Parotid, Masticator & Carotid Sheath',
       ],
     },
     {

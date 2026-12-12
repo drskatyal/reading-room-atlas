@@ -1,10 +1,10 @@
 ---
 name: studio3d-pathology-sculptor
 description: Engineering, SDF sculpting, CSG fracture carving, radiologist clinical-depth, Google Drive hygiene, regional Cloud Build deploy, and Playwright WebGL finish-gate standard for building museum-grade 3D pathology studios in ReadingRoom Atlas.
-version: 1.2
+version: 1.3
 ---
 
-# Studio 3D Pathology Sculptor Standard (v1.2)
+# Studio 3D Pathology Sculptor Standard (v1.3)
 
 This skill codifies the hard-won anatomical sculpting, geometry engineering, clinical-depth, and deployment standards forged while building the ReadingRoom Atlas 3D studios (Shoulder Instability, Hip FAI, Knee Meniscus, Wrist Carpus/TFCC, Tibial Plateau, Ankle Mortise, and Neuro Brain Studios).
 
@@ -237,3 +237,23 @@ Real build, CSG, and `1280×760` WebGL visual QA lessons captured while shipping
    - For multi-compartment neck anatomy, keep bilateral reference landmarks (mandible, styloid processes, translucent airway, high-contrast prestyloid PPS fat triangles, and carotid sheath vessels) unobstructed inside an open-axial slab so textbook displacement vectors (ICA/ECA Lyre Sign, anterior carotid co-displacement, and widened stylomandibular tunnel) are immediately legible without rotating.
 5. **Board-Style Unknown Case Quiz Ergonomics (`Studio3DQuizPanel`)**:
    - Strictly mask the bottom pathology dock, margin callouts, and hover readouts (and guard conflicting single-key workspace hotkeys) while `quizMode && !quizRevealed`, then automatically unmask and call `scrollIntoView({ behavior: 'smooth', block: 'nearest' })` on the reveal section so Consultant Rationale, FRCR/ABR Board Pearl, and the Next CTA come cleanly into view on `1280×760` without manual scrolling.
+
+---
+
+## Wave 4 Lessons Learned (v1.3)
+
+Real radiologist clarity critiques and `1280×760` WebGL visual audits captured during Wave 4 (Platform-Wide Pathology Clarity Upgrade, Harnsberger Suprahyoid Deep Neck Spaces total rebuild, and Neurovascular / Pelvic / Lumbar Spine / Liver LI-RADS pathology polish):
+
+1. **Harnsberger Axial-CT-to-3D Fascial Slab Architecture + 3D Displacement Vector Arrows (`headneck-spaces`)**:
+   - Deep fascial compartment anatomy fails when modeled as blocky floating shapes in empty space (cheese-wedge fat blocks, stubby tubes, thick mandible bars). Anchor the entire cross-section inside a subtle translucent outer neck soft-tissue contour ring (`opacity: 0.11`) viewed from an elevated 3/4 superior-anterior axial slab angle (~55°), with thin flat mandibular rami, open C2–C3 vertebral canal housing a pale spinal cord, slender curved translucent prestyloid PPS fat clefts (`opacity: 0.58`), flat muscular sheets hugging bone, and paired prevertebral longus colli.
+   - Pair every space-occupying mass with an unmistakable **3D champagne-gold displacement vector arrow (`#f0c45a`)** emerging directly from the lesion in the exact Harnsberger direction (e.g., straight anterior for Carotid Body Tumor/Vagal Schwannoma, anteromedial through a widened stylomandibular tunnel for deep-lobe Parotid Pleomorphic Adenoma, anterior airway bowing over flat longus colli for Retropharyngeal Abscess) so the compartment-of-origin rule is readable in under one second.
+2. **Pathology Emissive Spotlight + Calm Muted Normal Anatomy Hierarchy (`studioSceneBuilder.ts`, `Studio3DWorkspace.tsx`)**:
+   - Normal surrounding osteology, patent vessels, and parenchymal shells must remain calm, desaturated, and matte/translucent (`#a84a54` patent arteries, `#3e638c` venous sinuses, `#6a88a8` parent disc annulus, `#e6dfd3` cortical bone) while active pathology (`isPathologyAccent || isCutoutFragment`) receives a crisp diagnostic emissive spotlight (`emissiveIntensity = 0.16` at rest, pulsing gently up to `0.34` during the cut-out video `Pathology` peak) — preserving warm hover highlighting (`#4a3614`, `0.48`).
+   - Avoid applying dark-interior Fresnel glass shaders (`opacity: 0.24`) to thick solid bones like the proximal femur, which causes them to render as smoky charcoal blobs against a darkroom canvas; render structural bones as warm matte bone-ivory (`#e6dfd3`), and keep CSG-carved bony fracture fragments (`Acetabular-Post-Wall`) in cortical ivory + crimson sheared-edge `shadeBonePathologyZone` gradients + exposed porous `cancellousGeo` rather than flat solid red balloons.
+3. **Default Max-3 Editorial Margin Callouts with Gizmo, Quiz-Masking & Dynamic Height Collision Guardrails (`Studio3DWorkspace.tsx`, `studio-v2.css`)**:
+   - Keep editorial margin callouts **ON by default** (`showLabels = true`) with a quiet topbar `Tag` toggle, strictly masked (`showLabels && !isQuizMasked`) and cleared immediately during Unknown Case Quiz Mode.
+   - Rank callout candidates strictly by teaching value: **Tier 1** = `(isPathologyAccent || isCutoutFragment) && pinSublabel`, **Tier 2** = anatomical landmark with `pinSublabel`, **Tier 3** = unlabeled pathology/cutout ONLY when `< 2` callouts exist — preventing technical unlabeled `"Cutaway Dome"` meshes from stealing slots from real sublabeled landmarks (e.g., Lyre Sign ICA/ECA, Stylomandibular Tunnel, Longus Colli).
+   - Never rely on a fixed `58px` vertical center gap (which collides whenever wrapped 3-line titles + sublabels reach `66–78px`): clamp both title and sublabel to 2 lines (`-webkit-line-clamp: 2`, `max-width: 168px`), add a subtle darkroom scrim (`rgba(8, 10, 14, 0.62)`, `backdrop-filter: blur(4px)`), estimate per-label `halfH`, and run forward + backward spacing passes (`prevHalfH + currHalfH + 14px`) strictly inside exclusion bounds `[78 + halfH, h - 118 - halfH]` (left) and `[112 + halfH, h - 118 - halfH]` (right, staying clear of `OrientationGizmo3D`, focus bar, and timeline scrubber).
+4. **Cross-Sectioned Conformal Rim Windows Over Detached Floating Dome Caps (`liver-lirads`, `lumbar-spine`)**:
+   - Never represent a thin fibrous tumor capsule (`LR-5-HCC`) as a thick floating anterior yellow sphere/dome ("yellow mushroom" defect). Instead, sculpt an open-anterior cross-sectioned hypervascular crimson core (with internal mosaic/nodule-in-nodule daughter foci and arterial feeder twig) hugged strictly along its posterior/equatorial circumference by a razor-thin (`0.022`) analytic watertight conformal capsule rim plus at most a narrow `15°` superolateral rim lip.
+   - For high-energy axial spine trauma (`Burst-TLICS`), pair authentic hourglass mid-body vertebral waisting with a dedicated collapsed/wedged burst body SDF, 3D cortical burst fissure ribbons, a bold CSG-carved posterior-superior retropulsed wedge indenting a translucent thecal sac, and multi-band torn crimson PLC stumps so burst vs simple disc herniation is unmistakable at a glance.

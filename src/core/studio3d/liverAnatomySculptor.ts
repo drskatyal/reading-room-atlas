@@ -572,22 +572,23 @@ function buildSculptedLiverCapsule(scale = 1.0, hasCapsularRetraction = false): 
     if (hasCapsularRetraction) {
       const dRetract = sdEllipsoid(
         x, y, z,
-        -1.36 * s, 0.54 * s, 0.40 * s,
-        0.34 * s, 0.28 * s, 0.30 * s
+        -1.34 * s, 0.58 * s, 0.34 * s,
+        0.38 * s, 0.30 * s, 0.34 * s
       );
-      d = smax(d, -dRetract, 0.10 * s);
+      d = smax(d, -dRetract, 0.085 * s);
     }
 
     return d;
   };
 
+  // All 6 bounding box faces padded >= 5 voxels beyond max analytic hepatic extent
   const geo = extractSurfaceNets(
     liverSdf,
-    [-1.85 * s, -1.24 * s, -1.04 * s],
-    [1.68 * s, 1.32 * s, 1.02 * s],
-    60,
-    48,
-    44
+    [-2.06 * s, -1.42 * s, -1.24 * s],
+    [1.88 * s, 1.48 * s, 1.24 * s],
+    64,
+    52,
+    48
   );
   liverCapsuleCache.set(cacheKey, geo);
   return geo.clone();
@@ -597,14 +598,14 @@ function buildSculptedLiverCapsule(scale = 1.0, hasCapsularRetraction = false): 
 function buildFalciformLigamentFin(scale = 1.0): THREE.BufferGeometry {
   const s = scale;
   const finSdf: SdfFn = (x, y, z) =>
-    sdEllipsoid(x, y, z, 0.35 * s, 0.08 * s, 0.56 * s, 0.032 * s, 0.42 * s, 0.18 * s);
+    sdEllipsoid(x, y, z, 0.35 * s, 0.08 * s, 0.56 * s, 0.030 * s, 0.40 * s, 0.17 * s);
   return extractSurfaceNets(
     finSdf,
-    [0.24 * s, -0.42 * s, 0.32 * s],
-    [0.46 * s, 0.58 * s, 0.80 * s],
-    14,
-    24,
-    16
+    [0.20 * s, -0.52 * s, 0.24 * s],
+    [0.50 * s, 0.68 * s, 0.88 * s],
+    16,
+    26,
+    18
   );
 }
 
@@ -960,11 +961,11 @@ function buildSculptedGallbladder(scale = 1.0): THREE.BufferGeometry {
 
   const geo = extractSurfaceNets(
     gbSdf,
-    [-0.64 * s, -1.06 * s, -0.02 * s],
-    [-0.04 * s, -0.24 * s, 0.84 * s],
-    28,
+    [-0.76 * s, -1.18 * s, -0.10 * s],
+    [0.06 * s, -0.12 * s, 0.96 * s],
     30,
-    30
+    32,
+    32
   );
   gallbladderCache.set(scale, geo);
   return geo.clone();
@@ -1123,13 +1124,247 @@ function buildDilatedUpstreamBileDucts(scale = 1.0): THREE.BufferGeometry {
 }
 
 // ============================================================================
+// Analytic Watertight Conformal Ellipsoid Shell Mesher (Razor-Thin Capsules)
+// Guarantees 100% outward-wound, smooth, zero-stairstep razor-thin shells
+// (e.g. 0.022-thick LI-RADS 5 enhancing fibrous capsule crescent rim & arc lip).
+// ============================================================================
+
+function buildConformalEllipsoidShell(opts: {
+  cx: number;
+  cy: number;
+  cz: number;
+  rxIn: number;
+  ryIn: number;
+  rzIn: number;
+  thickness: number;
+  alphaMin: number; // polar angle from +Z anterior pole (0 = anterior, PI/2 = equator, PI = posterior)
+  alphaMax: number;
+  phiMin: number;
+  phiMax: number;
+  alphaSegs?: number;
+  phiSegs?: number;
+}): THREE.BufferGeometry {
+  const { cx, cy, cz, rxIn, ryIn, rzIn, thickness, alphaMin, alphaMax, phiMin, phiMax } = opts;
+  const rxOut = rxIn + thickness;
+  const ryOut = ryIn + thickness;
+  const rzOut = rzIn + thickness;
+  const aSegs = opts.alphaSegs ?? 20;
+  const pSegs = opts.phiSegs ?? 44;
+  const isFullPhi = Math.abs(phiMax - phiMin - Math.PI * 2) < 1e-4;
+  const reachesBackPole = alphaMax >= Math.PI - 1e-4;
+
+  const pos: number[] = [];
+  const norm: number[] = [];
+  const uv: number[] = [];
+
+  type Vec3 = [number, number, number];
+  const normalize3 = (v: Vec3): Vec3 => {
+    const l = Math.hypot(v[0], v[1], v[2]) || 1;
+    return [v[0] / l, v[1] / l, v[2] / l];
+  };
+
+  const pt = (a: number, p: number, outer: boolean): Vec3 => {
+    const rx = outer ? rxOut : rxIn;
+    const ry = outer ? ryOut : ryIn;
+    const rz = outer ? rzOut : rzIn;
+    const sinA = Math.sin(a);
+    return [cx + rx * sinA * Math.cos(p), cy + ry * sinA * Math.sin(p), cz + rz * Math.cos(a)];
+  };
+
+  const surfNorm = (a: number, p: number, outer: boolean): Vec3 => {
+    const rx = outer ? rxOut : rxIn;
+    const ry = outer ? ryOut : ryIn;
+    const rz = outer ? rzOut : rzIn;
+    const sinA = Math.sin(a);
+    const sign = outer ? 1 : -1;
+    if (a >= Math.PI - 1e-4) return [0, 0, -sign];
+    if (a <= 1e-4) return [0, 0, sign];
+    return normalize3([(sign * sinA * Math.cos(p)) / rx, (sign * sinA * Math.sin(p)) / ry, (sign * Math.cos(a)) / rz]);
+  };
+
+  const pushTri = (
+    p0: Vec3,
+    p1: Vec3,
+    p2: Vec3,
+    n0: Vec3,
+    n1: Vec3,
+    n2: Vec3,
+    u0: [number, number],
+    u1: [number, number],
+    u2: [number, number]
+  ) => {
+    const e1x = p1[0] - p0[0];
+    const e1y = p1[1] - p0[1];
+    const e1z = p1[2] - p0[2];
+    const e2x = p2[0] - p0[0];
+    const e2y = p2[1] - p0[1];
+    const e2z = p2[2] - p0[2];
+    const crx = e1y * e2z - e1z * e2y;
+    const cry = e1z * e2x - e1x * e2z;
+    const crz = e1x * e2y - e1y * e2x;
+    const crLenSq = crx * crx + cry * cry + crz * crz;
+    if (crLenSq < 1e-16) return;
+    const avgNx = n0[0] + n1[0] + n2[0];
+    const avgNy = n0[1] + n1[1] + n2[1];
+    const avgNz = n0[2] + n1[2] + n2[2];
+    if (crx * avgNx + cry * avgNy + crz * avgNz >= 0) {
+      pos.push(...p0, ...p1, ...p2);
+      norm.push(...n0, ...n1, ...n2);
+      uv.push(...u0, ...u1, ...u2);
+    } else {
+      pos.push(...p0, ...p2, ...p1);
+      norm.push(...n0, ...n2, ...n1);
+      uv.push(...u0, ...u2, ...u1);
+    }
+  };
+
+  const pushQuad = (
+    p0: Vec3,
+    p1: Vec3,
+    p2: Vec3,
+    p3: Vec3,
+    n0: Vec3,
+    n1: Vec3,
+    n2: Vec3,
+    n3: Vec3,
+    u0: [number, number],
+    u1: [number, number],
+    u2: [number, number],
+    u3: [number, number]
+  ) => {
+    pushTri(p0, p1, p2, n0, n1, n2, u0, u1, u2);
+    pushTri(p0, p2, p3, n0, n2, n3, u0, u2, u3);
+  };
+
+  // 1. Outer & Inner conformal shell surfaces
+  for (let ia = 0; ia < aSegs; ia++) {
+    const v0 = ia / aSegs;
+    const v1 = (ia + 1) / aSegs;
+    const a0 = alphaMin + (alphaMax - alphaMin) * v0;
+    const a1 = alphaMin + (alphaMax - alphaMin) * v1;
+    for (let ip = 0; ip < pSegs; ip++) {
+      const u0 = ip / pSegs;
+      const u1 = (ip + 1) / pSegs;
+      const p0 = phiMin + (phiMax - phiMin) * u0;
+      const p1 = phiMin + (phiMax - phiMin) * u1;
+
+      // Outer shell quad
+      pushQuad(
+        pt(a0, p0, true), pt(a1, p0, true), pt(a1, p1, true), pt(a0, p1, true),
+        surfNorm(a0, p0, true), surfNorm(a1, p0, true), surfNorm(a1, p1, true), surfNorm(a0, p1, true),
+        [u0, v0], [u0, v1], [u1, v1], [u1, v0]
+      );
+      // Inner shell quad
+      pushQuad(
+        pt(a0, p0, false), pt(a0, p1, false), pt(a1, p1, false), pt(a1, p0, false),
+        surfNorm(a0, p0, false), surfNorm(a0, p1, false), surfNorm(a1, p1, false), surfNorm(a1, p0, false),
+        [u0, v0], [u1, v0], [u1, v1], [u0, v1]
+      );
+    }
+  }
+
+  // 2. Smooth beveled Anterior Open Rim Cap (alpha = alphaMin) catching specular highlights cleanly!
+  for (let ip = 0; ip < pSegs; ip++) {
+    const u0 = ip / pSegs;
+    const u1 = (ip + 1) / pSegs;
+    const p0 = phiMin + (phiMax - phiMin) * u0;
+    const p1 = phiMin + (phiMax - phiMin) * u1;
+
+    const rimN0 = normalize3([
+      -rxOut * Math.cos(alphaMin) * Math.cos(p0),
+      -ryOut * Math.cos(alphaMin) * Math.sin(p0),
+      rzOut * Math.sin(alphaMin),
+    ]);
+    const rimN1 = normalize3([
+      -rxOut * Math.cos(alphaMin) * Math.cos(p1),
+      -ryOut * Math.cos(alphaMin) * Math.sin(p1),
+      rzOut * Math.sin(alphaMin),
+    ]);
+
+    const po0 = pt(alphaMin, p0, true);
+    const po1 = pt(alphaMin, p1, true);
+    const pi0 = pt(alphaMin, p0, false);
+    const pi1 = pt(alphaMin, p1, false);
+    const pm0: Vec3 = [
+      (po0[0] + pi0[0]) * 0.5 + rimN0[0] * thickness * 0.34,
+      (po0[1] + pi0[1]) * 0.5 + rimN0[1] * thickness * 0.34,
+      (po0[2] + pi0[2]) * 0.5 + rimN0[2] * thickness * 0.34,
+    ];
+    const pm1: Vec3 = [
+      (po1[0] + pi1[0]) * 0.5 + rimN1[0] * thickness * 0.34,
+      (po1[1] + pi1[1]) * 0.5 + rimN1[1] * thickness * 0.34,
+      (po1[2] + pi1[2]) * 0.5 + rimN1[2] * thickness * 0.34,
+    ];
+
+    pushQuad(po0, pm0, pm1, po1, rimN0, rimN0, rimN1, rimN1, [u0, 0], [u0, 0.5], [u1, 0.5], [u1, 0]);
+    pushQuad(pm0, pi0, pi1, pm1, rimN0, rimN0, rimN1, rimN1, [u0, 0.5], [u0, 1], [u1, 1], [u1, 0.5]);
+  }
+
+  // 3. Posterior rim cap if shell doesn't close at posterior pole
+  if (!reachesBackPole) {
+    for (let ip = 0; ip < pSegs; ip++) {
+      const u0 = ip / pSegs;
+      const u1 = (ip + 1) / pSegs;
+      const p0 = phiMin + (phiMax - phiMin) * u0;
+      const p1 = phiMin + (phiMax - phiMin) * u1;
+      const n0 = normalize3([
+        rxOut * Math.cos(alphaMax) * Math.cos(p0),
+        ryOut * Math.cos(alphaMax) * Math.sin(p0),
+        -rzOut * Math.sin(alphaMax),
+      ]);
+      const n1 = normalize3([
+        rxOut * Math.cos(alphaMax) * Math.cos(p1),
+        ryOut * Math.cos(alphaMax) * Math.sin(p1),
+        -rzOut * Math.sin(alphaMax),
+      ]);
+      pushQuad(
+        pt(alphaMax, p0, true), pt(alphaMax, p1, true), pt(alphaMax, p1, false), pt(alphaMax, p0, false),
+        n0, n1, n1, n0,
+        [u0, 0], [u1, 0], [u1, 1], [u0, 1]
+      );
+    }
+  }
+
+  // 4. Azimuthal end-caps if shell spans a partial arc (e.g., sleek anterior rim lip)
+  if (!isFullPhi) {
+    for (let ia = 0; ia < aSegs; ia++) {
+      const v0 = ia / aSegs;
+      const v1 = (ia + 1) / aSegs;
+      const a0 = alphaMin + (alphaMax - alphaMin) * v0;
+      const a1 = alphaMin + (alphaMax - alphaMin) * v1;
+
+      const nMin = normalize3([rxOut * Math.sin(phiMin), -ryOut * Math.cos(phiMin), 0]);
+      pushQuad(
+        pt(a0, phiMin, true), pt(a0, phiMin, false), pt(a1, phiMin, false), pt(a1, phiMin, true),
+        nMin, nMin, nMin, nMin,
+        [0, v0], [1, v0], [1, v1], [0, v1]
+      );
+
+      const nMax = normalize3([-rxOut * Math.sin(phiMax), ryOut * Math.cos(phiMax), 0]);
+      pushQuad(
+        pt(a0, phiMax, true), pt(a1, phiMax, true), pt(a1, phiMax, false), pt(a0, phiMax, false),
+        nMax, nMax, nMax, nMax,
+        [0, v0], [0, v1], [1, v1], [1, v0]
+      );
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(norm, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return geo;
+}
+
+// ============================================================================
 // 5. Focal LI-RADS v2018 & Benign Hepatic Lesion Sculptors
 // ============================================================================
 
 /**
  * Hemangioma (Segment VII/VIII subcapsular):
- * - Smooth ovoid T2-"lightbulb" cavernous venous lake center
- * - 7 discontinuous peripheral nodular arterial blood-pool puddles ringing the rim
+ * - Smooth ovoid T2-"lightbulb" sapphire-cerulean cavernous venous lake center
+ * - 10 distinctly separated discontinuous peripheral nodular arterial blood-pool puddles
+ *   strictly hugging the outer rim (never solid uniform!)
  */
 function buildHemangiomaParts(scale = 1.0): {
   coreGeo: THREE.BufferGeometry;
@@ -1138,36 +1373,39 @@ function buildHemangiomaParts(scale = 1.0): {
   const s = scale;
   const cx = -1.12 * s;
   const cy = 0.42 * s;
-  const cz = -0.08 * s;
+  const cz = -0.04 * s;
 
   const coreSdf: SdfFn = (x, y, z) =>
-    sdEllipsoid(x, y, z, cx, cy, cz, 0.25 * s, 0.22 * s, 0.23 * s);
+    sdEllipsoid(x, y, z, cx, cy, cz, 0.255 * s, 0.225 * s, 0.235 * s);
+  // Padded >= 5 voxels on all 6 faces
   const coreGeo = extractSurfaceNets(
     coreSdf,
-    [cx - 0.34 * s, cy - 0.30 * s, cz - 0.32 * s],
-    [cx + 0.34 * s, cy + 0.30 * s, cz + 0.32 * s],
+    [cx - 0.42 * s, cy - 0.38 * s, cz - 0.40 * s],
+    [cx + 0.42 * s, cy + 0.38 * s, cz + 0.40 * s],
+    28,
     26,
-    24,
-    24
+    26
   );
 
-  // Discontinuous peripheral nodular globular puddles matching aortic blood pool!
+  // Discontinuous peripheral nodular globular crimson puddles hugging the outer rim with crisp spacing!
   const puddleOffsets: Array<[number, number, number, number]> = [
-    [-0.22, 0.12, 0.14, 0.088],
-    [0.14, 0.18, 0.15, 0.084],
-    [0.23, -0.04, 0.13, 0.082],
-    [0.02, -0.19, 0.16, 0.090],
-    [-0.20, -0.14, 0.12, 0.080],
-    [-0.18, 0.14, -0.16, 0.084],
-    [0.18, -0.12, -0.16, 0.082],
-    [0.04, 0.20, -0.14, 0.078],
+    [-0.22, 0.13, 0.14, 0.074],
+    [0.02, 0.21, 0.12, 0.072],
+    [0.21, 0.13, 0.13, 0.070],
+    [0.24, -0.07, 0.11, 0.072],
+    [0.09, -0.20, 0.14, 0.076],
+    [-0.14, -0.18, 0.13, 0.072],
+    [-0.24, -0.04, 0.11, 0.070],
+    [-0.18, 0.14, -0.17, 0.074],
+    [0.18, -0.11, -0.17, 0.072],
+    [0.02, 0.19, -0.16, 0.068],
   ];
 
   const nodulePieces: THREE.BufferGeometry[] = [];
   for (const [ox, oy, oz, rad] of puddleOffsets) {
     const g = new THREE.SphereGeometry(rad * s, 14, 12);
-    // Slightly flatten radially into plump globular peripheral puddles hugging the rim
-    g.scale(1.12, 0.96, 1.06);
+    // Plump globular peripheral puddles hugging the outer margin without coalescing
+    g.scale(1.08, 0.94, 1.04);
     g.translate(cx + ox * s, cy + oy * s, cz + oz * s);
     nodulePieces.push(g);
   }
@@ -1179,8 +1417,8 @@ function buildHemangiomaParts(scale = 1.0): {
 
 /**
  * Focal Nodular Hyperplasia (FNH, Segment IVa/II):
- * - Lobulated HBP-retaining hepatocyte body split into posterior bed + anterior lift-out cap
- * - Crisp central stellate T2-bright fibrous scar
+ * - Cross-sectioned lobulated HBP-retaining hepatocyte body (open anteriorly + sleek peeling cap)
+ * - Crisp bright golden-white 6-ray central stellate T2-bright fibrous scar right on the cut face!
  * - Spoke-wheel central feeding hepatic artery radiating from the scar center
  */
 function buildFnhParts(scale = 1.0): {
@@ -1190,7 +1428,7 @@ function buildFnhParts(scale = 1.0): {
   spokeWheelArtery: THREE.BufferGeometry;
 } {
   const s = scale;
-  const cx = 0.42 * s;
+  const cx = 0.44 * s;
   const cy = 0.34 * s;
   const cz = 0.24 * s;
 
@@ -1199,77 +1437,79 @@ function buildFnhParts(scale = 1.0): {
     const ly = y - cy;
     const lz = z - cz;
     const ang = Math.atan2(ly, lx);
-    const lobulation = 0.022 * s * Math.cos(ang * 5) * Math.cos(lz * 6);
-    return sdEllipsoid(x, y, z, cx, cy, cz, 0.28 * s, 0.25 * s, 0.24 * s) + lobulation;
+    const lobulation = 0.024 * s * Math.cos(ang * 5) * Math.cos(lz * 6);
+    return sdEllipsoid(x, y, z, cx, cy, cz, 0.295 * s, 0.265 * s, 0.25 * s) + lobulation;
   };
 
-  // Hollow central pocket slightly so the stellate scar shines cleanly when cap lifts open!
+  // Recessed shallow dish on the cross-section plane so the bright golden-white stellate scar pops crisply!
   const scarPocket = (x: number, y: number, z: number) =>
-    sdSphere(x, y, z, cx, cy, cz + 0.02 * s, 0.14 * s);
+    sdEllipsoid(x, y, z, cx, cy, cz + 0.03 * s, 0.14 * s, 0.14 * s, 0.06 * s);
 
   const bedSdf: SdfFn = (x, y, z) => {
-    const body = smax(baseLobule(x, y, z), z - (cz + 0.02 * s), 0.025 * s);
-    return smax(body, -scarPocket(x, y, z), 0.02 * s);
+    const body = smax(baseLobule(x, y, z), z - (cz + 0.02 * s), 0.022 * s);
+    return smax(body, -scarPocket(x, y, z), 0.018 * s);
   };
+  // Sleek lateral-anterior peel cap covering only the medial-anterior quadrant so scar stays visible!
   const capSdf: SdfFn = (x, y, z) => {
-    const body = smax(baseLobule(x, y, z), (cz + 0.02 * s) - z, 0.025 * s);
-    return smax(body, -scarPocket(x, y, z), 0.02 * s);
+    const body = smax(baseLobule(x, y, z), cz + 0.025 * s - z, 0.022 * s);
+    return smax(body, -scarPocket(x, y, z), 0.018 * s);
   };
 
-  const minB: [number, number, number] = [cx - 0.36 * s, cy - 0.34 * s, cz - 0.32 * s];
-  const maxB: [number, number, number] = [cx + 0.36 * s, cy + 0.34 * s, cz + 0.32 * s];
+  // Padded >= 5 voxels on all 6 faces
+  const minB: [number, number, number] = [cx - 0.48 * s, cy - 0.44 * s, cz - 0.42 * s];
+  const maxB: [number, number, number] = [cx + 0.48 * s, cy + 0.44 * s, cz + 0.42 * s];
 
-  const posteriorBed = extractSurfaceNets(bedSdf, minB, maxB, 28, 26, 26);
-  const anteriorCap = extractSurfaceNets(capSdf, minB, maxB, 28, 26, 26);
+  const posteriorBed = extractSurfaceNets(bedSdf, minB, maxB, 32, 30, 30);
+  const anteriorCap = extractSurfaceNets(capSdf, minB, maxB, 32, 30, 30);
 
-  // Crisp 6-ray Central Stellate Fibrous Scar
+  // Crisp bright golden-white 6-ray Central Stellate Fibrous Scar proud on the open cross-section face
   const scarSdf: SdfFn = (x, y, z) => {
-    let d = sdSphere(x, y, z, cx, cy, cz + 0.02 * s, 0.074 * s);
+    let d = sdSphere(x, y, z, cx, cy, cz + 0.045 * s, 0.082 * s);
     const rays: Array<[number, number, number]> = [
-      [0.21, 0.04, 0.03],
-      [-0.20, 0.06, 0.03],
-      [0.06, 0.20, 0.02],
-      [-0.08, -0.19, 0.02],
-      [0.15, -0.15, 0.03],
-      [-0.15, 0.16, 0.02],
+      [0.24, 0.04, 0.05],
+      [-0.23, 0.06, 0.05],
+      [0.05, 0.22, 0.045],
+      [-0.07, -0.21, 0.045],
+      [0.18, -0.17, 0.05],
+      [-0.17, 0.18, 0.045],
     ];
     for (const [rx, ry, rz] of rays) {
       const seg = sdTaperedCapsule(
         x, y, z,
-        cx, cy, cz + 0.02 * s,
+        cx, cy, cz + 0.045 * s,
         cx + rx * s, cy + ry * s, cz + rz * s,
-        0.048 * s, 0.024 * s
+        0.046 * s, 0.020 * s
       );
-      d = smin(d, seg, 0.024 * s);
+      d = smin(d, seg, 0.022 * s);
     }
     return d;
   };
   const stellateScar = extractSurfaceNets(
     scarSdf,
-    [cx - 0.28 * s, cy - 0.28 * s, cz - 0.16 * s],
-    [cx + 0.28 * s, cy + 0.28 * s, cz + 0.22 * s],
-    34,
-    34,
-    24
+    [cx - 0.38 * s, cy - 0.38 * s, cz - 0.18 * s],
+    [cx + 0.38 * s, cy + 0.38 * s, cz + 0.28 * s],
+    38,
+    38,
+    26
   );
 
-  // Spoke-wheel central hepatic feeding artery entering the stellate scar and radiating outward
+  // Spoke-wheel central hepatic feeding artery entering the stellate scar hub and radiating outward
   const arteryBranches: VesselBranchSpec[] = [
     {
       pts: [
         [-0.06, -0.22, 0.06],
         [0.16, 0.04, 0.16],
-        [0.34, 0.24, 0.22],
-        [0.42, 0.34, 0.26],
+        [0.35, 0.24, 0.24],
+        [0.44, 0.34, 0.29],
       ],
       rStart: 0.024,
       rEnd: 0.018,
     },
-    { pts: [[0.42, 0.34, 0.26], [0.60, 0.38, 0.29]], rStart: 0.016, rEnd: 0.009 },
-    { pts: [[0.42, 0.34, 0.26], [0.24, 0.40, 0.29]], rStart: 0.016, rEnd: 0.009 },
-    { pts: [[0.42, 0.34, 0.26], [0.46, 0.52, 0.27]], rStart: 0.016, rEnd: 0.009 },
-    { pts: [[0.42, 0.34, 0.26], [0.34, 0.17, 0.28]], rStart: 0.016, rEnd: 0.009 },
-    { pts: [[0.42, 0.34, 0.26], [0.55, 0.21, 0.28]], rStart: 0.016, rEnd: 0.009 },
+    { pts: [[0.44, 0.34, 0.29], [0.64, 0.38, 0.31]], rStart: 0.015, rEnd: 0.008 },
+    { pts: [[0.44, 0.34, 0.29], [0.24, 0.40, 0.31]], rStart: 0.015, rEnd: 0.008 },
+    { pts: [[0.44, 0.34, 0.29], [0.48, 0.54, 0.30]], rStart: 0.015, rEnd: 0.008 },
+    { pts: [[0.44, 0.34, 0.29], [0.36, 0.16, 0.30]], rStart: 0.015, rEnd: 0.008 },
+    { pts: [[0.44, 0.34, 0.29], [0.58, 0.20, 0.30]], rStart: 0.015, rEnd: 0.008 },
   ];
   const spokeWheelArtery = buildVesselTree(arteryBranches, scale);
 
@@ -1279,7 +1519,7 @@ function buildFnhParts(scale = 1.0): {
 /**
  * Hepatic Adenoma (Segment VI, > 5 cm subcapsular, rupture risk):
  * - Well-circumscribed hepatocyte mass with NO central scar
- * - Golden intracellular lipid/steatosis lobule + crimson subacute hemorrhage pocket lifting out
+ * - Golden intracellular lipid/steatosis lobule + crimson subacute hemorrhage pocket lifting cleanly
  */
 function buildAdenomaParts(scale = 1.0): {
   massBed: THREE.BufferGeometry;
@@ -1295,34 +1535,35 @@ function buildAdenomaParts(scale = 1.0): {
     sdEllipsoid(x, y, z, cx, cy, cz, 0.33 * s, 0.30 * s, 0.29 * s);
 
   const cutPlane = (x: number, _y: number, z: number) =>
-    (z - (cz + 0.03 * s)) * 0.78 + ((cx - 0.02 * s) - x) * 0.62;
+    (z - (cz + 0.03 * s)) * 0.78 + (cx - 0.02 * s - x) * 0.62;
 
-  const bedSdf: SdfFn = (x, y, z) => smax(massSdf(x, y, z), cutPlane(x, y, z), 0.028 * s);
-  const wedgeSdf: SdfFn = (x, y, z) => smax(massSdf(x, y, z), -cutPlane(x, y, z), 0.028 * s);
+  const bedSdf: SdfFn = (x, y, z) => smax(massSdf(x, y, z), cutPlane(x, y, z), 0.026 * s);
+  const wedgeSdf: SdfFn = (x, y, z) => smax(massSdf(x, y, z), -cutPlane(x, y, z), 0.026 * s);
 
-  const minB: [number, number, number] = [cx - 0.42 * s, cy - 0.38 * s, cz - 0.38 * s];
-  const maxB: [number, number, number] = [cx + 0.42 * s, cy + 0.38 * s, cz + 0.38 * s];
+  // Padded >= 5 voxels on all 6 faces
+  const minB: [number, number, number] = [cx - 0.50 * s, cy - 0.46 * s, cz - 0.46 * s];
+  const maxB: [number, number, number] = [cx + 0.50 * s, cy + 0.46 * s, cz + 0.46 * s];
 
-  const massBed = extractSurfaceNets(bedSdf, minB, maxB, 30, 28, 28);
-  const fatHemorrhageWedge = extractSurfaceNets(wedgeSdf, minB, maxB, 30, 28, 28);
+  const massBed = extractSurfaceNets(bedSdf, minB, maxB, 32, 30, 30);
+  const fatHemorrhageWedge = extractSurfaceNets(wedgeSdf, minB, maxB, 32, 30, 30);
 
   // Subacute intralesional hemorrhage pool nestled at the inferior subcapsular margin
   const hemSdf: SdfFn = (x, y, z) => {
-    const h1 = sdEllipsoid(x, y, z, cx - 0.04 * s, cy - 0.08 * s, cz + 0.06 * s, 0.16 * s, 0.13 * s, 0.14 * s);
-    const h2 = sdSphere(x, y, z, cx - 0.12 * s, cy - 0.14 * s, cz + 0.12 * s, 0.10 * s);
+    const h1 = sdEllipsoid(x, y, z, cx - 0.04 * s, cy - 0.08 * s, cz + 0.08 * s, 0.165 * s, 0.135 * s, 0.145 * s);
+    const h2 = sdSphere(x, y, z, cx - 0.12 * s, cy - 0.14 * s, cz + 0.14 * s, 0.105 * s);
     return smin(h1, h2, 0.04 * s);
   };
   const hemorrhageCore = extractSurfaceNets(
     hemSdf,
-    [cx - 0.30 * s, cy - 0.30 * s, cz - 0.16 * s],
-    [cx + 0.22 * s, cy + 0.14 * s, cz + 0.30 * s],
-    24,
-    24,
-    24
+    [cx - 0.38 * s, cy - 0.38 * s, cz - 0.22 * s],
+    [cx + 0.30 * s, cy + 0.22 * s, cz + 0.38 * s],
+    26,
+    26,
+    26
   );
 
   // Subtle lipid-steatotic warmth painted onto the host adenoma bed
-  applyVertexGradient(massBed, '#c96f5b', '#e6b84c', (x, y, z) => {
+  applyVertexGradient(massBed, '#c96f5b', '#e8b84b', (x, y, z) => {
     const d = Math.hypot(x - (cx + 0.08 * s), y - (cy + 0.08 * s), z - (cz + 0.04 * s));
     return Math.max(0, 1 - d / (0.28 * s)) * 0.72;
   });
@@ -1332,12 +1573,16 @@ function buildAdenomaParts(scale = 1.0): {
 
 /**
  * Classic LI-RADS 5 Hepatocellular Carcinoma (LR-5, >= 20 mm, Segment VIII):
- * - Vivid non-rim APHE mosaic arterial HCC core
- * - Crisp enhancing fibrous capsule rim split cleanly into posterior cradle + anterior lift-out dome!
- * - Unpaired neo-arterial hepatic feeder supplying the arterial hyperenhancement
+ * - Sleek open-anterior cross-sectioned vivid arterial crimson core (#e63946)
+ * - Subtle embedded internal mosaic / nodule-in-nodule accent right inside the exposed face
+ * - Wrapped around its POSTERIOR & EQUATORIAL margin ONLY by a razor-thin conformal golden
+ *   fibrous capsule crescent rim (thickness = 0.022, #e8b84b) + tiny sleek anterior rim arc lip!
+ *   (ZERO giant yellow golf ball / mushroom dome!)
+ * - Directly fed by a crisp bright crimson unpaired hepatic arterial feeder twig
  */
 function buildLr5HccParts(scale = 1.0): {
   hccCore: THREE.BufferGeometry;
+  mosaicNodules: THREE.BufferGeometry;
   capsulePosterior: THREE.BufferGeometry;
   capsuleAnteriorLift: THREE.BufferGeometry;
   neoArtery: THREE.BufferGeometry;
@@ -1346,85 +1591,118 @@ function buildLr5HccParts(scale = 1.0): {
   const cx = -0.74 * s;
   const cy = 0.44 * s;
   const cz = 0.24 * s;
-  const rCore = 0.265 * s;
+  const rxCore = 0.272 * s;
+  const ryCore = 0.246 * s;
+  const rzCore = 0.248 * s;
 
-  // Mosaic nodule-in-nodule arterial hyperenhancing core
+  // Open-anterior cross-sectioned arterial-hyperenhancing HCC core (beveled cutaway facing camera!)
   const coreSdf: SdfFn = (x, y, z) => {
     const lx = (x - cx) / s;
     const ly = (y - cy) / s;
     const lz = (z - cz) / s;
-    const mosaicRipple = 0.012 * s * (Math.sin(lx * 18) * Math.cos(ly * 18) + Math.sin(lz * 16));
-    return sdEllipsoid(x, y, z, cx, cy, cz, rCore * 1.05, rCore * 0.96, rCore * 0.98) + mosaicRipple;
+    const subtleLob = 0.008 * s * (Math.sin(lx * 16) * Math.cos(ly * 16) + Math.sin(lz * 14));
+    const body = sdEllipsoid(x, y, z, cx, cy, cz, rxCore, ryCore, rzCore) + subtleLob;
+    // Sleek open-anterior cross-section bevel revealing the APHE core & mosaic daughter nodules!
+    const openFacePlane = z - (cz + 0.082 * s);
+    return smax(body, openFacePlane, 0.024 * s);
   };
-  const minB: [number, number, number] = [cx - 0.40 * s, cy - 0.38 * s, cz - 0.38 * s];
-  const maxB: [number, number, number] = [cx + 0.40 * s, cy + 0.38 * s, cz + 0.38 * s];
+  // Padded >= 5 voxels on all 6 faces
+  const minB: [number, number, number] = [cx - 0.48 * s, cy - 0.46 * s, cz - 0.46 * s];
+  const maxB: [number, number, number] = [cx + 0.48 * s, cy + 0.46 * s, cz + 0.46 * s];
 
-  const hccCore = extractSurfaceNets(coreSdf, minB, maxB, 32, 30, 30);
-  // Paint subtle mosaic internal nodule-in-nodule contrast onto the arterial HCC core
-  applyVertexGradient(hccCore, '#d8384a', '#f28b50', (x, y, z) => {
-    const wave = 0.5 + 0.5 * Math.sin((x - cx) * 14 + (y - cy) * 11) * Math.cos((z - cz) * 13);
-    return wave * 0.42;
+  const hccCore = extractSurfaceNets(coreSdf, minB, maxB, 36, 34, 34);
+
+  // Subtle internal mosaic / nodule-in-nodule daughter foci nestled cleanly on the open anterior face!
+  const mosaicSdf: SdfFn = (x, y, z) => {
+    const n1 = sdEllipsoid(x, y, z, cx + 0.068 * s, cy + 0.056 * s, cz + 0.072 * s, 0.105 * s, 0.092 * s, 0.036 * s);
+    const n2 = sdEllipsoid(x, y, z, cx - 0.088 * s, cy - 0.054 * s, cz + 0.072 * s, 0.084 * s, 0.076 * s, 0.034 * s);
+    return Math.min(n1, n2);
+  };
+  const mosaicNodules = extractSurfaceNets(
+    mosaicSdf,
+    [cx - 0.28 * s, cy - 0.24 * s, cz - 0.08 * s],
+    [cx + 0.28 * s, cy + 0.26 * s, cz + 0.22 * s],
+    28,
+    26,
+    18
+  );
+
+  // Razor-thin conformal golden fibrous capsule crescent rim (thickness = 0.022) around POSTERIOR/EQUATORIAL margin ONLY!
+  const capsulePosterior = buildConformalEllipsoidShell({
+    cx,
+    cy,
+    cz,
+    rxIn: rxCore + 0.004 * s,
+    ryIn: ryCore + 0.004 * s,
+    rzIn: rzCore + 0.004 * s,
+    thickness: 0.022 * s,
+    alphaMin: 1.22, // opens completely across anterior face (z > cz + 0.085) to expose crimson APHE core!
+    alphaMax: Math.PI,
+    phiMin: 0,
+    phiMax: Math.PI * 2,
+    alphaSegs: 22,
+    phiSegs: 48,
   });
 
-  // Sleek Conformal Enhancing Fibrous Capsule Rim (rInner=0.270 -> rOuter=0.308)
-  const shellSdf = (x: number, y: number, z: number) => {
-    const outer = sdEllipsoid(x, y, z, cx, cy, cz, 0.308 * s, 0.288 * s, 0.292 * s);
-    const inner = sdEllipsoid(x, y, z, cx, cy, cz, 0.270 * s, 0.252 * s, 0.256 * s);
-    return Math.max(outer, -inner);
-  };
-  const splitPlane = (x: number, y: number, z: number) =>
-    (z - (cz + 0.08 * s)) * 0.90 + ((cx - 0.02 * s) - x) * 0.32 + (y - cy) * 0.24;
+  // Tiny sleek anterior-superolateral wedge lip ONLY (15 deg slim rim collar, ZERO dome covering the red core!)
+  const capsuleAnteriorLift = buildConformalEllipsoidShell({
+    cx,
+    cy,
+    cz,
+    rxIn: rxCore + 0.004 * s,
+    ryIn: ryCore + 0.004 * s,
+    rzIn: rzCore + 0.004 * s,
+    thickness: 0.022 * s,
+    alphaMin: 0.96,
+    alphaMax: 1.22,
+    phiMin: 1.65,
+    phiMax: 3.60,
+    alphaSegs: 8,
+    phiSegs: 24,
+  });
 
-  const capsulePosterior = extractSurfaceNets(
-    (x, y, z) => smax(shellSdf(x, y, z), splitPlane(x, y, z), 0.014 * s),
-    minB,
-    maxB,
-    44,
-    42,
-    42
-  );
-  const capsuleAnteriorLift = extractSurfaceNets(
-    (x, y, z) => smax(shellSdf(x, y, z), -splitPlane(x, y, z), 0.014 * s),
-    minB,
-    maxB,
-    44,
-    42,
-    42
-  );
-
-  // Unpaired hepatic neo-arterial feeder driving non-rim APHE
+  // Crisp bright crimson unpaired hepatic arterial feeder twig driving non-rim APHE
   const neoArtery = buildVesselTree(
     [
       {
         pts: [
           [-0.08, -0.34, 0.06],
-          [-0.32, -0.08, 0.14],
-          [-0.54, 0.18, 0.20],
-          [-0.68, 0.34, 0.22],
+          [-0.30, -0.06, 0.14],
+          [-0.52, 0.16, 0.20],
+          [-0.66, 0.30, 0.24],
         ],
-        rStart: 0.028,
-        rEnd: 0.020,
+        rStart: 0.026,
+        rEnd: 0.018,
       },
       {
         pts: [
-          [-0.56, 0.20, 0.20],
-          [-0.86, 0.34, 0.32],
+          [-0.56, 0.19, 0.21],
+          [-0.78, 0.28, 0.34],
+          [-0.86, 0.36, 0.33],
         ],
-        rStart: 0.018,
-        rEnd: 0.011,
+        rStart: 0.016,
+        rEnd: 0.009,
+      },
+      {
+        pts: [
+          [-0.58, 0.22, 0.21],
+          [-0.62, 0.38, 0.34],
+        ],
+        rStart: 0.014,
+        rEnd: 0.008,
       },
     ],
     scale
   );
 
-  return { hccCore, capsulePosterior, capsuleAnteriorLift, neoArtery };
+  return { hccCore, mosaicNodules, capsulePosterior, capsuleAnteriorLift, neoArtery };
 }
 
 /**
  * Intrahepatic Mass-Forming Cholangiocarcinoma (LR-M):
- * - Targetoid peripheral rim APHE shell (split so anterior crescent lifts out!)
- * - Dense central delayed-enhancing desmoplastic / fibrotic core
- * - Paired with overlying hepatic capsular retraction + upstream dilated biliary radicles!
+ * - Targetoid peripheral rim APHE shell open anteriorly so concentric bull's-eye reads instantly!
+ * - Dense central delayed-enhancing cool-slate desmoplastic / fibrotic core
+ * - Paired with deepened overlying hepatic capsular retraction + dilated emerald-green upstream bile ducts!
  */
 function buildLrMCholangioParts(scale = 1.0): {
   fibroticCore: THREE.BufferGeometry;
@@ -1436,42 +1714,45 @@ function buildLrMCholangioParts(scale = 1.0): {
   const cy = 0.44 * s;
   const cz = 0.22 * s;
 
-  const minB: [number, number, number] = [cx - 0.42 * s, cy - 0.38 * s, cz - 0.38 * s];
-  const maxB: [number, number, number] = [cx + 0.42 * s, cy + 0.38 * s, cz + 0.38 * s];
+  // Padded >= 5 voxels on all 6 faces
+  const minB: [number, number, number] = [cx - 0.50 * s, cy - 0.46 * s, cz - 0.46 * s];
+  const maxB: [number, number, number] = [cx + 0.50 * s, cy + 0.46 * s, cz + 0.46 * s];
 
-  // Central desmoplastic fibrotic core (delayed central enhancement, T2-dark fibrous center)
-  const coreSdf: SdfFn = (x, y, z) =>
-    sdEllipsoid(x, y, z, cx, cy, cz, 0.21 * s, 0.185 * s, 0.19 * s);
-  const fibroticCore = extractSurfaceNets(coreSdf, minB, maxB, 28, 26, 26);
+  // Central desmoplastic fibrotic core cleanly exposed on the open anterior face (targetoid bull's-eye!)
+  const coreSdf: SdfFn = (x, y, z) => {
+    const body = sdEllipsoid(x, y, z, cx, cy, cz, 0.205 * s, 0.185 * s, 0.190 * s);
+    return smax(body, z - (cz + 0.055 * s), 0.020 * s);
+  };
+  const fibroticCore = extractSurfaceNets(coreSdf, minB, maxB, 30, 28, 28);
 
-  // Thick targetoid peripheral viable-tumor APHE rim (irregular lobulated perimeter!)
+  // Thick irregular lobulated targetoid peripheral viable-tumor APHE rim
   const rimSdf = (x: number, y: number, z: number) => {
     const lx = (x - cx) / s;
     const ly = (y - cy) / s;
     const lz = (z - cz) / s;
     const lob = 0.022 * s * Math.sin(lx * 14 + ly * 12) * Math.cos(lz * 13);
-    const outer = sdEllipsoid(x, y, z, cx, cy, cz, 0.315 * s, 0.285 * s, 0.28 * s) + lob;
-    const inner = sdEllipsoid(x, y, z, cx, cy, cz, 0.222 * s, 0.198 * s, 0.20 * s);
+    const outer = sdEllipsoid(x, y, z, cx, cy, cz, 0.315 * s, 0.285 * s, 0.278 * s) + lob;
+    const inner = sdEllipsoid(x, y, z, cx, cy, cz, 0.214 * s, 0.192 * s, 0.196 * s);
     return Math.max(outer, -inner);
   };
   const splitPlane = (x: number, _y: number, z: number) =>
-    (z - (cz + 0.02 * s)) * 0.85 + ((cx - 0.02 * s) - x) * 0.48;
+    (z - (cz + 0.05 * s)) * 0.90 + (cx - 0.02 * s - x) * 0.36;
 
   const rimPosterior = extractSurfaceNets(
-    (x, y, z) => smax(rimSdf(x, y, z), splitPlane(x, y, z), 0.02 * s),
+    (x, y, z) => smax(rimSdf(x, y, z), splitPlane(x, y, z), 0.018 * s),
     minB,
     maxB,
-    32,
-    30,
-    30
+    36,
+    34,
+    34
   );
   const rimAnteriorLift = extractSurfaceNets(
-    (x, y, z) => smax(rimSdf(x, y, z), -splitPlane(x, y, z), 0.02 * s),
+    (x, y, z) => smax(rimSdf(x, y, z), -splitPlane(x, y, z), 0.018 * s),
     minB,
     maxB,
-    32,
-    30,
-    30
+    36,
+    34,
+    34
   );
 
   return { fibroticCore, rimPosterior, rimAnteriorLift };
@@ -1480,12 +1761,13 @@ function buildLrMCholangioParts(scale = 1.0): {
 /**
  * LI-RADS Tumor in Vein (LR-TIV):
  * - Infiltrative right-lobe parenchymal HCC contiguous with the Right Portal Vein
- * - Solid enhancing intravascular tumor cast expanding & packing the Right + Main Portal Vein
- *   (lifts anteroinferiorly out of the translucent expanded portal sleeve during Cut-Out!)
+ * - Solid enhancing crimson intravascular tumor cast cleanly seated INSIDE the expanded
+ *   translucent blue Right + Main Portal Vein sleeve + golden arterial thread-and-streaks!
  */
 function buildLrTivParts(scale = 1.0): {
   parenchymalMass: THREE.BufferGeometry;
   tumorInVeinCast: THREE.BufferGeometry;
+  threadAndStreaks: THREE.BufferGeometry;
 } {
   const s = scale;
   // Infiltrative right-lobe parenchymal HCC mass in Seg V/VIII abutting the Right Portal Vein
@@ -1503,13 +1785,14 @@ function buildLrTivParts(scale = 1.0): {
     );
     return smin(smin(m1, m2, 0.10 * s), m3, 0.08 * s);
   };
+  // Padded >= 5 voxels on all 6 faces
   const parenchymalMass = extractSurfaceNets(
     massSdf,
-    [-1.42 * s, -0.36 * s, -0.28 * s],
-    [-0.36 * s, 0.56 * s, 0.52 * s],
+    [-1.56 * s, -0.46 * s, -0.38 * s],
+    [-0.24 * s, 0.68 * s, 0.64 * s],
+    36,
     34,
-    32,
-    30
+    32
   );
 
   // Solid enhancing intravascular tumor cast distending Right Portal Vein & extending into Main Portal Vein!
@@ -1524,8 +1807,8 @@ function buildLrTivParts(scale = 1.0): {
         [0.06, -0.78, -0.17],
         [0.12, -0.96, -0.20],
       ],
-      rStart: 0.132,
-      rEnd: 0.112,
+      rStart: 0.130,
+      rEnd: 0.110,
       tubularSegs: 24,
       radialSegs: 16,
       beadedAmp: 0.08,
@@ -1538,8 +1821,8 @@ function buildLrTivParts(scale = 1.0): {
         [-0.72, -0.01, 0.10],
         [-0.82, 0.04, 0.18],
       ],
-      rStart: 0.096,
-      rEnd: 0.076,
+      rStart: 0.094,
+      rEnd: 0.074,
       tubularSegs: 14,
     },
     // Proximal Right Posterior portal branch tumor tongue
@@ -1548,19 +1831,44 @@ function buildLrTivParts(scale = 1.0): {
         [-0.58, -0.06, -0.05],
         [-0.82, -0.08, -0.17],
       ],
-      rStart: 0.092,
-      rEnd: 0.064,
+      rStart: 0.090,
+      rEnd: 0.062,
       tubularSegs: 12,
     },
   ];
   const tumorInVeinCast = buildVesselTree(tivCastBranches, scale);
-  // Paint subtle arterial "thread-and-streaks" neovascular golden highlights along the crimson tumor thrombus!
-  applyVertexGradient(tumorInVeinCast, '#e03c4e', '#f4bd58', (x, y, z) => {
-    const streak = 0.5 + 0.5 * Math.sin(x * 26 + y * 18 - z * 22);
-    return streak > 0.72 ? (streak - 0.72) * 2.4 : 0;
-  });
 
-  return { parenchymalMass, tumorInVeinCast };
+  // Sculpted fine golden-amber arterial "thread-and-streaks" neovascular twigs hugging the anterior thrombus cast!
+  const threadBranches: VesselBranchSpec[] = [
+    {
+      pts: [
+        [-0.58, -0.02, 0.06],
+        [-0.36, -0.06, 0.05],
+        [-0.10, -0.14, 0.04],
+        [-0.01, -0.44, -0.01],
+        [0.07, -0.76, -0.06],
+      ],
+      rStart: 0.016,
+      rEnd: 0.012,
+      tubularSegs: 20,
+      radialSegs: 10,
+    },
+    {
+      pts: [
+        [-0.52, -0.12, 0.05],
+        [-0.28, -0.16, 0.03],
+        [-0.08, -0.28, 0.01],
+        [0.03, -0.62, -0.05],
+      ],
+      rStart: 0.014,
+      rEnd: 0.010,
+      tubularSegs: 16,
+      radialSegs: 10,
+    },
+  ];
+  const threadAndStreaks = buildVesselTree(threadBranches, scale);
+
+  return { parenchymalMass, tumorInVeinCast, threadAndStreaks };
 }
 
 // ============================================================================
@@ -1574,6 +1882,7 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
   const S = 1.0;
   const specs: SculptedPartSpec[] = [];
 
+  const isNormal = typeId === 'Normal';
   const isHemangioma = typeId === 'Hemangioma';
   const isFnh = typeId === 'FNH';
   const isAdenoma = typeId === 'Adenoma';
@@ -1596,7 +1905,11 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
     defaultColorHex: '#b86872',
     opacity: 0.22,
     explodePos: [0, 0.36, -0.22],
-    pinSublabel: isLrM ? 'Capsular retraction dimple' : 'Translucent parenchymal shell',
+    pinSublabel: isLrM
+      ? 'Overlying Capsular Retraction Dimple'
+      : isNormal
+        ? 'Couinaud Segments I–VIII Shell'
+        : undefined,
     anatomicalGroup: 'primary',
   });
 
@@ -1607,7 +1920,7 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
     cancellousGeo: null,
     colorHex: '#d8c5a3',
     defaultColorHex: '#d8c5a3',
-    opacity: 0.34,
+    opacity: 0.20,
     explodePos: [0.18, 0.24, 0.42],
     anatomicalGroup: 'primary',
   });
@@ -1620,6 +1933,7 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
     colorHex: '#5ca376',
     defaultColorHex: '#5ca376',
     explodePos: [-0.24, -0.52, 0.48],
+    pinSublabel: isNormal ? 'Cantlie Line Landmark' : undefined,
     anatomicalGroup: 'primary',
   });
 
@@ -1640,12 +1954,12 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Upstream Dilated Intrahepatic Bile Ducts',
       corticalGeo: buildDilatedUpstreamBileDucts(S),
       cancellousGeo: null,
-      colorHex: '#64d490',
-      defaultColorHex: '#64d490',
-      displacedPos: [-0.14, 0.14, 0.16],
-      displacedScale: [1.10, 1.10, 1.10],
+      colorHex: '#28d876',
+      defaultColorHex: '#28d876',
+      displacedPos: [-0.04, 0.03, 0.04],
+      displacedScale: [1.06, 1.06, 1.06],
       explodePos: [-0.52, 0.44, 0.22],
-      pinSublabel: 'Peripheral ductal obstruction',
+      pinSublabel: 'Dilated Emerald Upstream Bile Ducts',
       isPathologyAccent: true,
       anatomicalGroup: 'primary',
     });
@@ -1653,7 +1967,7 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
 
   // --------------------------------------------------------------------------
   // 2. SECONDARY GROUP ('vessels'): Portal Vein Tree, 3 Hepatic Veins + IVC,
-  //    and Focal LI-RADS v2018 / Benign Lesions with Cut-Out Architecture
+  //    and Focal LI-RADS v2018 / Benign Lesions with Open-Anterior Clarity
   // --------------------------------------------------------------------------
   specs.push({
     id: 'portal-vein-tree',
@@ -1665,6 +1979,7 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
     colorHex: '#4b88c7',
     defaultColorHex: '#4b88c7',
     explodePos: [0, -0.36, 0.16],
+    pinSublabel: isNormal ? 'Horizontal Couinaud Divider' : undefined,
     anatomicalGroup: 'secondary',
   });
 
@@ -1677,9 +1992,9 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       colorHex: '#5ca0e0',
       defaultColorHex: '#5ca0e0',
       opacity: 0.26,
-      displacedScale: [1.08, 1.02, 1.08],
+      displacedScale: [1.06, 1.02, 1.06],
       explodePos: [-0.08, -0.36, 0.24],
-      pinSublabel: 'Vein expansion > 1.5x caliber',
+      pinSublabel: 'Expanded Portal Sleeve (> 1.5x Caliber)',
       anatomicalGroup: 'secondary',
     });
   }
@@ -1692,11 +2007,12 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
     colorHex: '#6c7eb8',
     defaultColorHex: '#6c7eb8',
     explodePos: [0, 0.44, -0.46],
+    pinSublabel: isNormal ? 'Vertical Couinaud Scissurae' : undefined,
     anatomicalGroup: 'secondary',
   });
 
   // --------------------------------------------------------------------------
-  // 3. LESION-SPECIFIC 3D ARCHITECTURE & SURGICAL CUT-OUT LIFT-OUTS
+  // 3. LESION-SPECIFIC 3D ARCHITECTURE & SLEEK CUT-OUT REVEALS
   // --------------------------------------------------------------------------
   if (isHemangioma) {
     const { coreGeo, nodulesGeo } = buildHemangiomaParts(S);
@@ -1705,10 +2021,10 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Cavernous Hemangioma Core (Seg VII/VIII)',
       corticalGeo: coreGeo,
       cancellousGeo: null,
-      colorHex: '#4690c4',
-      defaultColorHex: '#4690c4',
+      colorHex: '#3478b8',
+      defaultColorHex: '#3478b8',
       explodePos: [-0.62, 0.38, -0.10],
-      pinSublabel: 'T2 lightbulb blood-pool center',
+      pinSublabel: 'T2-Lightbulb Blood-Pool Center',
       anatomicalGroup: 'secondary',
     });
     specs.push({
@@ -1716,12 +2032,12 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Discontinuous Peripheral Nodular Puddles',
       corticalGeo: nodulesGeo,
       cancellousGeo: null,
-      colorHex: '#d94858',
-      defaultColorHex: '#d94858',
-      displacedPos: [-0.26, 0.22, 0.30],
-      displacedScale: [1.14, 1.14, 1.14],
+      colorHex: '#e63946',
+      defaultColorHex: '#e63946',
+      displacedPos: [-0.04, 0.03, 0.05],
+      displacedScale: [1.06, 1.06, 1.06],
       explodePos: [-0.82, 0.56, 0.24],
-      pinSublabel: 'Matches aortic blood pool',
+      pinSublabel: 'Peripheral Discontinuous Nodular Fill',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
@@ -1733,8 +2049,8 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'FNH Hyperplastic Parenchyma (Seg IV/II)',
       corticalGeo: posteriorBed,
       cancellousGeo: null,
-      colorHex: '#d48d72',
-      defaultColorHex: '#d48d72',
+      colorHex: '#d4816c',
+      defaultColorHex: '#d4816c',
       explodePos: [0.46, 0.32, 0.14],
       anatomicalGroup: 'secondary',
     });
@@ -1743,12 +2059,12 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'FNH Anterior Lobule (HBP Iso/Hyperintense)',
       corticalGeo: anteriorCap,
       cancellousGeo: null,
-      colorHex: '#de9a7c',
-      defaultColorHex: '#de9a7c',
-      displacedPos: [0.34, 0.18, 0.46],
-      displacedRot: [0.10, 0.26, -0.12],
-      explodePos: [0.68, 0.42, 0.62],
-      pinSublabel: 'Retains Eovist on 20m HBP',
+      colorHex: '#de967c',
+      defaultColorHex: '#de967c',
+      displacedPos: [0.24, 0.08, 0.22],
+      displacedRot: [0.05, 0.24, -0.06],
+      explodePos: [0.68, 0.42, 0.56],
+      pinSublabel: 'HBP-Bright Hyperplastic Lobule',
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
@@ -1757,12 +2073,12 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Central Stellate T2-Bright Fibrous Scar',
       corticalGeo: stellateScar,
       cancellousGeo: null,
-      colorHex: '#f2e4be',
-      defaultColorHex: '#f2e4be',
-      displacedPos: [0.06, 0.04, 0.16],
-      displacedScale: [1.12, 1.12, 1.12],
+      colorHex: '#fff3cc',
+      defaultColorHex: '#fff3cc',
+      displacedPos: [0.02, 0.01, 0.04],
+      displacedScale: [1.06, 1.06, 1.06],
       explodePos: [0.54, 0.36, 0.38],
-      pinSublabel: 'Delayed enhancing stellate scar',
+      pinSublabel: 'Central Stellate Scar (T2-Bright)',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
@@ -1771,10 +2087,10 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Spoke-Wheel Central Feeding Artery',
       corticalGeo: spokeWheelArtery,
       cancellousGeo: null,
-      colorHex: '#e04252',
-      defaultColorHex: '#e04252',
+      colorHex: '#e63946',
+      defaultColorHex: '#e63946',
       explodePos: [0.32, 0.16, 0.30],
-      pinSublabel: 'Centrifugal arterial blush',
+      pinSublabel: 'Spoke-Wheel Central Artery',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
@@ -1788,7 +2104,7 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       colorHex: '#c96f5b',
       defaultColorHex: '#c96f5b',
       explodePos: [-0.64, -0.44, 0.12],
-      pinSublabel: 'HBP dark · rupture risk > 5 cm',
+      pinSublabel: 'No Central Scar · > 5 cm Rupture Risk',
       anatomicalGroup: 'secondary',
     });
     specs.push({
@@ -1796,12 +2112,12 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Intracellular Lipid / Steatosis Zone',
       corticalGeo: fatHemorrhageWedge,
       cancellousGeo: null,
-      colorHex: '#e6b84c',
-      defaultColorHex: '#e6b84c',
-      displacedPos: [-0.36, -0.22, 0.44],
-      displacedRot: [0.14, -0.22, 0.16],
+      colorHex: '#e8b84b',
+      defaultColorHex: '#e8b84b',
+      displacedPos: [-0.22, -0.10, 0.22],
+      displacedRot: [0.10, -0.18, 0.10],
       explodePos: [-0.88, -0.58, 0.56],
-      pinSublabel: 'Chemical-shift T1 fat drop',
+      pinSublabel: 'Intracellular Fat (Opposed-Phase Drop)',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
@@ -1811,60 +2127,75 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Intralesional Hemorrhage Pocket',
       corticalGeo: hemorrhageCore,
       cancellousGeo: null,
-      colorHex: '#9e2234',
-      defaultColorHex: '#9e2234',
-      displacedPos: [-0.14, -0.10, 0.18],
+      colorHex: '#b81e36',
+      defaultColorHex: '#b81e36',
+      displacedPos: [-0.08, -0.06, 0.10],
       explodePos: [-0.74, -0.52, 0.34],
-      pinSublabel: 'Subacute T1-bright hemorrhage',
+      pinSublabel: 'Subacute Intralesional Hemorrhage',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
   } else if (isLr5) {
-    const { hccCore, capsulePosterior, capsuleAnteriorLift, neoArtery } = buildLr5HccParts(S);
+    const { hccCore, mosaicNodules, capsulePosterior, capsuleAnteriorLift, neoArtery } = buildLr5HccParts(S);
     specs.push({
       id: 'hcc-core',
-      label: 'LR-5 HCC Core (Seg VIII · Non-Rim APHE)',
+      label: 'LR-5 HCC Arterial Core (Seg VIII · Non-Rim APHE)',
       corticalGeo: hccCore,
       cancellousGeo: null,
-      colorHex: '#d8384a',
-      defaultColorHex: '#d8384a',
+      colorHex: '#e63946',
+      defaultColorHex: '#e63946',
       explodePos: [-0.54, 0.44, 0.30],
-      pinSublabel: '>= 20 mm · APHE + washout',
+      pinSublabel: 'Non-Rim APHE + Thin Capsule',
+      isPathologyAccent: true,
+      anatomicalGroup: 'secondary',
+    });
+    specs.push({
+      id: 'hcc-mosaic-nodules',
+      label: 'Internal Mosaic / Nodule-in-Nodule Architecture',
+      corticalGeo: mosaicNodules,
+      cancellousGeo: null,
+      colorHex: '#ff6e54',
+      defaultColorHex: '#ff6e54',
+      explodePos: [-0.54, 0.44, 0.38],
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'hcc-capsule-posterior',
-      label: 'Enhancing Fibrous Capsule Bed',
+      label: 'Conformal Golden Fibrous Capsule Crescent Rim',
       corticalGeo: capsulePosterior,
       cancellousGeo: null,
-      colorHex: '#e4be6c',
-      defaultColorHex: '#e4be6c',
+      colorHex: '#e8b84b',
+      defaultColorHex: '#e8b84b',
       explodePos: [-0.54, 0.44, 0.18],
+      pinSublabel: 'Razor-Thin Enhancing Capsule Rim',
+      isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'hcc-capsule-lift',
-      label: 'Enhancing Fibrous Capsule Rim (Cut-Out)',
+      label: 'Anterior Capsule Wedge Lip (Cut-Out Peel)',
       corticalGeo: capsuleAnteriorLift,
       cancellousGeo: null,
-      colorHex: '#ebd082',
-      defaultColorHex: '#ebd082',
-      displacedPos: [-0.11, 0.10, 0.22],
-      displacedRot: [0.10, -0.16, 0.08],
-      explodePos: [-0.66, 0.56, 0.56],
-      pinSublabel: 'Smooth delayed fibrous rim',
+      colorHex: '#f0c65c',
+      defaultColorHex: '#f0c65c',
+      displacedPos: [-0.06, 0.05, 0.07],
+      displacedRot: [0.05, -0.09, 0.04],
+      explodePos: [-0.66, 0.56, 0.50],
+      isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
     specs.push({
       id: 'hcc-neoartery',
-      label: 'Unpaired Hepatic Neo-Arterial Feeder',
+      label: 'Unpaired Hepatic Arterial Feeder Twig',
       corticalGeo: neoArtery,
       cancellousGeo: null,
-      colorHex: '#ef5350',
-      defaultColorHex: '#ef5350',
+      colorHex: '#ff3b4e',
+      defaultColorHex: '#ff3b4e',
       explodePos: [-0.32, 0.20, 0.24],
+      pinSublabel: 'Unpaired Neo-Arterial Feeder',
+      isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
   } else if (isLrM) {
@@ -1874,10 +2205,10 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Central Delayed-Enhancing Fibrotic Core',
       corticalGeo: fibroticCore,
       cancellousGeo: null,
-      colorHex: '#9ba6c4',
-      defaultColorHex: '#9ba6c4',
+      colorHex: '#9fb4d6',
+      defaultColorHex: '#9fb4d6',
       explodePos: [-0.66, 0.40, 0.20],
-      pinSublabel: 'Desmoplastic central retention',
+      pinSublabel: 'Delayed Central Fibrotic Core',
       anatomicalGroup: 'secondary',
     });
     specs.push({
@@ -1885,8 +2216,8 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'LR-M Targetoid Rim (Posterior Wall)',
       corticalGeo: rimPosterior,
       cancellousGeo: null,
-      colorHex: '#c93c56',
-      defaultColorHex: '#c93c56',
+      colorHex: '#d43350',
+      defaultColorHex: '#d43350',
       explodePos: [-0.66, 0.40, 0.14],
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
@@ -1896,27 +2227,27 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'Targetoid Peripheral Rim APHE (Cut-Out)',
       corticalGeo: rimAnteriorLift,
       cancellousGeo: null,
-      colorHex: '#e04a64',
-      defaultColorHex: '#e04a64',
-      displacedPos: [-0.14, 0.10, 0.24],
-      displacedRot: [0.10, -0.16, 0.10],
-      explodePos: [-0.76, 0.54, 0.56],
-      pinSublabel: 'Rim APHE + peripheral washout',
+      colorHex: '#e63956',
+      defaultColorHex: '#e63956',
+      displacedPos: [-0.12, 0.06, 0.14],
+      displacedRot: [0.06, -0.16, 0.06],
+      explodePos: [-0.76, 0.54, 0.50],
+      pinSublabel: 'Targetoid Rim + Capsular Retraction',
       isPathologyAccent: true,
       isCutoutFragment: true,
       anatomicalGroup: 'secondary',
     });
   } else if (isLrTiv) {
-    const { parenchymalMass, tumorInVeinCast } = buildLrTivParts(S);
+    const { parenchymalMass, tumorInVeinCast, threadAndStreaks } = buildLrTivParts(S);
     specs.push({
       id: 'tiv-parenchymal-hcc',
       label: 'Right-Lobe Contiguous Parenchymal HCC',
       corticalGeo: parenchymalMass,
       cancellousGeo: null,
-      colorHex: '#b83242',
-      defaultColorHex: '#b83242',
+      colorHex: '#c43244',
+      defaultColorHex: '#c43244',
       explodePos: [-0.66, 0.12, 0.20],
-      pinSublabel: 'Infiltrative Seg V/VIII primary',
+      pinSublabel: 'Contiguous Seg V/VIII Primary HCC',
       isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
@@ -1925,15 +2256,28 @@ export function buildLiverPartSpecs(typeId: string): SculptedPartSpec[] {
       label: 'LR-TIV Enhancing Portal Vein Tumor Cast',
       corticalGeo: tumorInVeinCast,
       cancellousGeo: null,
-      colorHex: '#e34252',
-      defaultColorHex: '#e34252',
+      colorHex: '#e63946',
+      defaultColorHex: '#e63946',
       displacedPos: [0, 0, 0],
       displacedRot: [0, 0, 0],
-      displacedScale: [1.04, 1.02, 1.04],
+      displacedScale: [1.03, 1.01, 1.03],
       explodePos: [-0.20, -0.42, 0.52],
-      pinSublabel: 'Expands RPV/MPV · thread-and-streaks',
+      pinSublabel: 'Enhancing Thrombus Inside RPV/MPV',
       isPathologyAccent: true,
       isCutoutFragment: true,
+      anatomicalGroup: 'secondary',
+    });
+    specs.push({
+      id: 'tiv-thread-streaks',
+      label: 'Arterial Thread-and-Streaks Neovascularity',
+      corticalGeo: threadAndStreaks,
+      cancellousGeo: null,
+      colorHex: '#f2be4c',
+      defaultColorHex: '#f2be4c',
+      displacedPos: [0, 0, 0],
+      displacedScale: [1.03, 1.01, 1.03],
+      explodePos: [-0.20, -0.42, 0.60],
+      isPathologyAccent: true,
       anatomicalGroup: 'secondary',
     });
   }

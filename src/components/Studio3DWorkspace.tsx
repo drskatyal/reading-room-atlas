@@ -69,7 +69,9 @@ interface MarginCallout {
   anchorX: number;
   anchorY: number;
   labelY: number;
+  halfH: number;
   side: 'left' | 'right';
+  isPathology?: boolean;
 }
 
 type SliceAxis = 'coronal' | 'sagittal' | 'axial';
@@ -302,6 +304,9 @@ function Studio3DViewport({
       studioId,
       cameraView,
     };
+    if (!showLabels) {
+      setMarginCallouts((prev) => (prev.length ? [] : prev));
+    }
     if (rendererRef.current) {
       rendererRef.current.localClippingEnabled = sliceEnabled;
     }
@@ -513,6 +518,7 @@ function Studio3DViewport({
             peeledIds: stateRef.current.peeledIds,
             hoveredId: nextId,
             anatomicalFocus: stateRef.current.anatomicalFocus,
+            brainViewMode: stateRef.current.brainViewMode,
           });
         }
       }
@@ -547,6 +553,7 @@ function Studio3DViewport({
             peeledIds: stateRef.current.peeledIds,
             hoveredId: null,
             anatomicalFocus: stateRef.current.anatomicalFocus,
+            brainViewMode: stateRef.current.brainViewMode,
           });
         }
       }
@@ -654,13 +661,16 @@ function Studio3DViewport({
           tmpScale.set(1, 1, 1).lerp(p.displacedScale, Math.max(0, Math.min(1.15, sp.disp)));
           p.group.scale.copy(tmpScale);
 
-          // Subtle surgical cut-line highlight glow on the fragment right as it separates from bone
-          if (p.isCutoutFragment && p.brainLayer !== 'right-shell' && !st.xray && hoveredIdRef.current !== p.id) {
+          // Diagnostic pathology spotlight glow (0.16 at rest, softly boosted up to 0.34 during Pathology phase)
+          const isPathologySpotlight =
+            Boolean(p.isPathologyAccent) ||
+            (Boolean(p.isCutoutFragment) && p.brainLayer !== 'right-shell');
+          if (isPathologySpotlight && !p.isNeighbor && !st.xray && hoveredIdRef.current !== p.id) {
             for (const m of p.corticalMeshes) {
               const mt = m.material;
               if (mt instanceof THREE.MeshPhysicalMaterial || mt instanceof THREE.MeshStandardMaterial) {
-                mt.emissive.set('#6e1e26');
-                mt.emissiveIntensity = cutoutGlow * 0.38;
+                mt.emissive.set(p.colorHex);
+                mt.emissiveIntensity = 0.16 + cutoutGlow * 0.18;
               }
             }
           }
@@ -718,54 +728,101 @@ function Studio3DViewport({
         } else {
           const w = host.clientWidth;
           const h = host.clientHeight;
-          const hasAccents = built.parts.some((bp) => bp.isPathologyAccent || bp.pinSublabel);
-          const ordered = [...built.parts].sort(
-            (a, b) =>
-              Number(Boolean(b.isPathologyAccent || b.pinSublabel)) -
-              Number(Boolean(a.isPathologyAccent || a.pinSublabel))
-          );
-
-          const rawItems: MarginCallout[] = [];
-          const seen = new Set<string>();
           const isGlassBrain =
             st.studioId === 'neuro-dementia' ||
             st.studioId === 'neuro-leukodystrophy' ||
             st.studioId === 'neuro-hiv-cns';
+
+          const isPathologyPart = (part: BuiltStudioScene['parts'][number]) =>
+            Boolean(part.isPathologyAccent) ||
+            (Boolean(part.isCutoutFragment) && part.brainLayer !== 'right-shell');
+
+          const getPriority = (part: BuiltStudioScene['parts'][number]) => {
+            const pathFlag = isPathologyPart(part);
+            const hasSub = Boolean(part.pinSublabel);
+            if (pathFlag && hasSub) return 4; // Tier 1: Pathology/cutout with pinSublabel
+            if (hasSub) return 3;             // Tier 2: Key anatomical landmark with pinSublabel
+            if (pathFlag) return 2;           // Tier 3: Unlabeled pathology/cutout (only if < 2 callouts)
+            return 1;                         // Tier 4: Generic unlabeled background (only if < 2 callouts)
+          };
+
+          const estimateHalfHeight = (label: string, sublabel: string | undefined, isPath: boolean) => {
+            const titleLines = Math.min(2, Math.max(1, Math.ceil(label.length / (isPath ? 17 : 21))));
+            const subLines = sublabel ? Math.min(2, Math.max(1, Math.ceil(sublabel.length / 22))) : 0;
+            const totalHeight = 10 + titleLines * 15 + (subLines > 0 ? 3 + subLines * 14 : 0);
+            return Math.ceil(totalHeight * 0.5) + 2;
+          };
+
+          const hasAccents = built.parts.some((bp) => isPathologyPart(bp) || Boolean(bp.pinSublabel));
+          const ordered = [...built.parts].sort((a, b) => getPriority(b) - getPriority(a));
+
+          const rawItems: MarginCallout[] = [];
+          const seen = new Set<string>();
           for (const p of ordered) {
             if (p.isNeighbor || p.isGlassCortex || !p.group.visible) continue;
-            if (hasAccents && isGlassBrain && !p.isPathologyAccent && !p.pinSublabel) {
-              continue;
-            }
+            const pathFlag = isPathologyPart(p);
+            const cleanSub =
+              p.pinSublabel && p.pinSublabel.trim().toLowerCase() !== p.label.trim().toLowerCase()
+                ? p.pinSublabel
+                : undefined;
+            const hasSub = Boolean(p.pinSublabel);
+            if (p.brainLayer === 'right-shell' && !pathFlag && !hasSub) continue;
+            if (hasAccents && isGlassBrain && !pathFlag && !hasSub) continue;
+            // Tier 3 (unlabeled cutaway/pathology) & Tier 4 (generic background) only emit if < 2 callouts found
+            if (!hasSub && rawItems.length >= 2) break;
             if (seen.has(p.label)) continue;
-            if (rawItems.length >= 4) break;
+            if (rawItems.length >= 3) break;
             seen.add(p.label);
 
             tmpWorld.copy(p.pinLocalPos);
             p.group.localToWorld(tmpWorld);
             tmpWorld.project(camera);
-            if (tmpWorld.z >= 1) continue;
+            if (tmpWorld.z >= 1 || tmpWorld.z < -1) continue;
 
             const sx = (tmpWorld.x * 0.5 + 0.5) * w;
             const sy = (-tmpWorld.y * 0.5 + 0.5) * h;
             if (sx < 40 || sx > w - 40 || sy < 40 || sy > h - 40) continue;
 
+            const side: 'left' | 'right' = sx < w * 0.5 ? 'left' : 'right';
+            const halfH = estimateHalfHeight(p.label, cleanSub, pathFlag);
+            const topBase = side === 'right' ? 112 : 78;
+            const minY = topBase + halfH;
+            const maxY = Math.max(minY, h - 118 - halfH);
+
             rawItems.push({
               id: p.id,
               label: p.label,
-              sublabel: p.pinSublabel,
+              sublabel: cleanSub,
               anchorX: sx,
               anchorY: sy,
-              labelY: Math.max(76, Math.min(h - 76, sy)),
-              side: sx < w * 0.5 ? 'left' : 'right',
+              labelY: Math.max(minY, Math.min(maxY, sy)),
+              halfH,
+              side,
+              isPathology: pathFlag,
             });
           }
 
-          // Spread vertically per margin column so zero labels collide
+          // Dynamic box-height collision resolution per margin column (forward + backward passes)
           for (const side of ['left', 'right'] as const) {
+            const topBase = side === 'right' ? 112 : 78;
             const col = rawItems.filter((c) => c.side === side).sort((a, b) => a.labelY - b.labelY);
+            if (col.length === 0) continue;
+            col[0].labelY = Math.max(topBase + col[0].halfH, col[0].labelY);
             for (let i = 1; i < col.length; i++) {
-              if (col[i].labelY - col[i - 1].labelY < 56) {
-                col[i].labelY = Math.min(h - 68, col[i - 1].labelY + 56);
+              const minAllowed = col[i - 1].labelY + col[i - 1].halfH + col[i].halfH + 14;
+              if (col[i].labelY < minAllowed) {
+                col[i].labelY = minAllowed;
+              }
+            }
+            const last = col[col.length - 1];
+            const lastMaxY = Math.max(topBase + last.halfH, h - 118 - last.halfH);
+            if (last.labelY > lastMaxY) {
+              last.labelY = lastMaxY;
+              for (let i = col.length - 2; i >= 0; i--) {
+                const maxAllowed = col[i + 1].labelY - col[i + 1].halfH - col[i].halfH - 14;
+                if (col[i].labelY > maxAllowed) {
+                  col[i].labelY = Math.max(topBase + col[i].halfH, maxAllowed);
+                }
               }
             }
           }
@@ -858,8 +915,8 @@ function Studio3DViewport({
     };
   }, [studioId, typeId]);
 
-  const leftEdgeX = Math.min(248, viewportSize.w * 0.24);
-  const rightEdgeX = Math.max(viewportSize.w - 248, viewportSize.w * 0.76);
+  const leftEdgeX = Math.min(190, viewportSize.w * 0.24);
+  const rightEdgeX = Math.max(viewportSize.w - 190, viewportSize.w * 0.76);
 
   return (
     <div className="v2-s3d-viewport-cell">
@@ -880,7 +937,7 @@ function Studio3DViewport({
         </div>
       )}
 
-      {/* Optional Margin Leader Callouts (ONLY when user enables Labels 'N') */}
+      {/* Editorial Pathology-First Margin Callouts (masked automatically during Unknown Case Quiz) */}
       {showLabels && marginCallouts.length > 0 && (
         <>
           <svg
@@ -890,15 +947,30 @@ function Studio3DViewport({
           >
             {marginCallouts.map((c) => {
               const elbowX = c.side === 'left' ? leftEdgeX : rightEdgeX;
+              const isPath = Boolean(c.isPathology);
               return (
                 <g key={c.id}>
                   <polyline
                     points={`${c.anchorX},${c.anchorY} ${elbowX},${c.labelY}`}
                     fill="none"
-                    stroke="rgba(214, 182, 118, 0.42)"
+                    stroke={isPath ? 'rgba(240, 90, 94, 0.55)' : 'rgba(214, 182, 118, 0.34)'}
                     strokeWidth="1"
                   />
-                  <circle cx={c.anchorX} cy={c.anchorY} r="3" fill="#e7cca0" />
+                  {isPath ? (
+                    <>
+                      <circle
+                        cx={c.anchorX}
+                        cy={c.anchorY}
+                        r="6"
+                        fill="none"
+                        stroke="rgba(240, 90, 94, 0.45)"
+                        strokeWidth="1"
+                      />
+                      <circle cx={c.anchorX} cy={c.anchorY} r="3.5" fill="#f05a5e" />
+                    </>
+                  ) : (
+                    <circle cx={c.anchorX} cy={c.anchorY} r="2.5" fill="#d9be88" />
+                  )}
                 </g>
               );
             })}
@@ -906,7 +978,7 @@ function Studio3DViewport({
           {marginCallouts.map((c) => (
             <div
               key={c.id}
-              className={`v2-s3d-margin-label ${c.side === 'left' ? 'is-left' : 'is-right'}`}
+              className={`v2-s3d-margin-label ${c.side === 'left' ? 'is-left' : 'is-right'}${c.isPathology ? ' is-pathology' : ''}`}
               style={{ top: `${c.labelY}px` }}
             >
               <span className="v2-s3d-margin-name">{c.label}</span>
@@ -1133,8 +1205,8 @@ export function Studio3DWorkspace({
   // Natural museum-ivory bone with direct pathology shading by default (no flat mint/orange tinting)
   const [colorFragments, setColorFragments] = useState(false);
   const [showNeighbors, setShowNeighbors] = useState(true);
-  // Zero floating pins covering 3D anatomy by default!
-  const [showLabels, setShowLabels] = useState(false);
+  // Editorial pathology-first margin callouts ON by default (automatically masked during Quiz Mode)
+  const [showLabels, setShowLabels] = useState(true);
   const [caliperMode, setCaliperMode] = useState(false);
   const [caliperMm, setCaliperMm] = useState<number | null>(null);
   const [caliperPoints, setCaliperPoints] = useState(0);
@@ -1510,6 +1582,19 @@ export function Studio3DWorkspace({
 
             <button
               type="button"
+              className={`v2-icon-btn ${showLabels && !isQuizMasked ? 'is-active' : ''}`}
+              onClick={() => {
+                if (!isQuizMasked) setShowLabels((v) => !v);
+              }}
+              disabled={isQuizMasked}
+              title="Toggle Pathology Callouts (N)"
+              aria-label="Toggle pathology callouts"
+            >
+              <Tag size={15} />
+            </button>
+
+            <button
+              type="button"
               className={`v2-s3d-quiz-btn ${quizMode ? 'is-active' : ''}`}
               onClick={handleToggleQuiz}
               aria-pressed={quizMode}
@@ -1532,7 +1617,7 @@ export function Studio3DWorkspace({
             <div className="v2-menu-wrap">
               <button
                 type="button"
-                className={`v2-icon-btn ${moreMenuOpen || caliperMode || showLabels || compareIds.length > 0 ? 'is-active' : ''}`}
+                className={`v2-icon-btn ${moreMenuOpen || caliperMode || compareIds.length > 0 ? 'is-active' : ''}`}
                 onClick={() => {
                   setMoreMenuOpen((v) => !v);
                   setCameraMenuOpen(false);
@@ -1563,11 +1648,14 @@ export function Studio3DWorkspace({
 
                   <button
                     type="button"
-                    className={`v2-menu-item ${showLabels ? 'is-active' : ''}`}
-                    onClick={() => setShowLabels((v) => !v)}
+                    className={`v2-menu-item ${showLabels && !isQuizMasked ? 'is-active' : ''}`}
+                    disabled={isQuizMasked}
+                    onClick={() => {
+                      if (!isQuizMasked) setShowLabels((v) => !v);
+                    }}
                   >
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                      <Tag size={13} /> Margin Labels
+                      <Tag size={13} /> Pathology Callouts
                     </span>
                     <span className="v2-kbd-hint">N</span>
                   </button>
