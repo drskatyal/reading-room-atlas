@@ -1,10 +1,10 @@
 ---
 name: studio3d-pathology-sculptor
 description: Engineering, SDF sculpting, CSG fracture carving, radiologist clinical-depth, Google Drive hygiene, regional Cloud Build deploy, and Playwright WebGL finish-gate standard for building museum-grade 3D pathology studios in ReadingRoom Atlas.
-version: 1.3
+version: 1.4
 ---
 
-# Studio 3D Pathology Sculptor Standard (v1.3)
+# Studio 3D Pathology Sculptor Standard (v1.4)
 
 This skill codifies the hard-won anatomical sculpting, geometry engineering, clinical-depth, and deployment standards forged while building the ReadingRoom Atlas 3D studios (Shoulder Instability, Hip FAI, Knee Meniscus, Wrist Carpus/TFCC, Tibial Plateau, Ankle Mortise, and Neuro Brain Studios).
 
@@ -257,3 +257,18 @@ Real radiologist clarity critiques and `1280×760` WebGL visual audits captured 
 4. **Cross-Sectioned Conformal Rim Windows Over Detached Floating Dome Caps (`liver-lirads`, `lumbar-spine`)**:
    - Never represent a thin fibrous tumor capsule (`LR-5-HCC`) as a thick floating anterior yellow sphere/dome ("yellow mushroom" defect). Instead, sculpt an open-anterior cross-sectioned hypervascular crimson core (with internal mosaic/nodule-in-nodule daughter foci and arterial feeder twig) hugged strictly along its posterior/equatorial circumference by a razor-thin (`0.022`) analytic watertight conformal capsule rim plus at most a narrow `15°` superolateral rim lip.
    - For high-energy axial spine trauma (`Burst-TLICS`), pair authentic hourglass mid-body vertebral waisting with a dedicated collapsed/wedged burst body SDF, 3D cortical burst fissure ribbons, a bold CSG-carved posterior-superior retropulsed wedge indenting a translucent thecal sac, and multi-band torn crimson PLC stumps so burst vs simple disc herniation is unmistakable at a glance.
+
+
+---
+
+## Wave 5 Lessons Learned (v1.4)
+
+Real radiologist critique and `1280×760` WebGL visual audits from replacing the procedural glass-egg neurovascular scene with the real 65-structure anatomical brain (`brain-anatomical.glb`):
+
+1. **NEVER Build Smooth Ellipsoid "Glass Eggs" When Real Segmented Anatomy Exists (`neuro-vascular`)**:
+   - Procedural `sdEllipsoid` hemispheres and smooth jellybean basal ganglia immediately read as generic AI slop compared to real gyrated cortical anatomy. Always anchor neurovascular and hemorrhage studios directly onto `public/models/brain-anatomical.glb` (measured exact coordinates after `rotX(-PI/2)` + `2.6 / maxDim` normalization: right hemisphere = `-X`, `pituitary-gland` `[0, -0.27, 0.38]`, `pons` `[0, -0.45, 0.25]`, `right-insula` `[-0.51, 0.22, 0.24]`, `right-internal-capsule` `[-0.27, 0.19, 0.17]`).
+   - Paint exact vascular territories directly onto real segmented gyri (`right-insula`, `right-inferior/middle-frontal-gyrus`, `right-precentral/postcentral-gyrus`, `right-supramarginal/angular-gyrus`, `right-middle-temporal-gyrus` for MCA ASPECTS; `right-superior-frontal-gyrus` + `right-superior-parietal-lobule` for parasagittal CVST venous infarct), keeping spared ACA/PCA territories cool glass or calm ivory, and preserve territorial tinting/opacity in `Glass` mode.
+2. **Use Analytical Smooth Parametric Shells — NOT Coarse SDF Grids — for Wafer-Thin Curved Extra-Axial Collections (`EDH`, `SDH`)**:
+   - Sampling a thin curved shell (`thickness <= 0.11` units) on a `34×38×42` voxel grid (`dx ≈ 0.04–0.07`) causes Surface Nets to miss alternating cells, producing striped holes. Build biconvex EDH lenses and concavo-convex SDH crescents as analytical parametric double-walled meshes (`computeVertexNormals()`) conforming smoothly to the real cortical envelope, paired with crisp `buildVesselTree` Coronal & Lambdoid suture arcs.
+3. **Align Axial Cut Slice Elevation Directly With Deep Parenchymal Lesions (`Basal-Ganglia-ICH`)**:
+   - When using interactive `Axial Cut` surgical clipping on `brain-anatomical.glb`, set `slicePos` (`~0.05`) so the horizontal clip plane passes strictly through the ganglionic level (exposing `right-insula`, `right-internal-capsule`, `thalamus`, and `right-lateral-ventricle`), and use clean smooth analytical hematoma volumes positioned flush at that cut plane with zero surface-intersection striping.

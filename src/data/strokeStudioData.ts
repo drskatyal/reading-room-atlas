@@ -17,10 +17,10 @@ export const STROKE_STUDIO_DEF: Studio3DDefinition = {
   realCaseTitle: 'Clinical Neurovascular Correlation · Code Stroke CT, CTA & DWI MRI',
   audioUrl: '/audio/curriculum/neuro-acute-stroke/slide-01.mp3',
   cameras: [
-    { id: 'anterior34', label: '3/4 Cranial Vascular', pos: [-3.05, 1.25, 3.55], target: [-0.08, 0.06, 0.02] },
-    { id: 'axial', label: 'Axial CT/DWI Plane', pos: [0, 5.15, 0.35], target: [0, 0.08, -0.02] },
-    { id: 'basalWillis', label: 'Basal Circle of Willis', pos: [-0.35, -4.35, 1.45], target: [0, -0.26, 0.06] },
-    { id: 'sagittal', label: 'Sagittal Falx & SSS', pos: [-4.85, 0.45, -0.35], target: [0, 0.20, -0.06] },
+    { id: 'anterior34', label: '3/4 Cerebral Vascular', pos: [-2.85, 0.95, 2.85], target: [-0.06, 0.04, 0.04] },
+    { id: 'axial', label: 'Axial CT/DWI Plane', pos: [-0.20, 4.35, 0.72], target: [0, 0.04, 0.04] },
+    { id: 'basalWillis', label: 'Basal Circle of Willis', pos: [-1.35, -1.55, 3.10], target: [0, -0.08, 0.28] },
+    { id: 'sagittal', label: 'Sagittal Falx & SSS', pos: [-3.40, 1.35, -1.60], target: [0, 0.16, -0.15] },
   ],
   classification: {
     whyUsed:

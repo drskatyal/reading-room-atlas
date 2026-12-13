@@ -731,7 +731,8 @@ function Studio3DViewport({
           const isGlassBrain =
             st.studioId === 'neuro-dementia' ||
             st.studioId === 'neuro-leukodystrophy' ||
-            st.studioId === 'neuro-hiv-cns';
+            st.studioId === 'neuro-hiv-cns' ||
+            st.studioId === 'neuro-vascular';
 
           const isPathologyPart = (part: BuiltStudioScene['parts'][number]) =>
             Boolean(part.isPathologyAccent) ||
@@ -1048,11 +1049,6 @@ const STUDIO_FOCUS_OPTIONS: Partial<Record<StudioKind, readonly FocusOption[]>> 
     { id: 'primary', label: 'Bones & Airway', camId: 'axial34' },
     { id: 'secondary', label: 'Spaces & Masses', camId: 'topAxial' },
   ],
-  'neuro-vascular': [
-    { id: 'together', label: 'Together', camId: 'anterior34' },
-    { id: 'primary', label: 'Brain & Skull', camId: 'anterior34' },
-    { id: 'secondary', label: 'Vessels & Bleed', camId: 'basalWillis' },
-  ],
 };
 
 function getDefaultAnatomicalFocus(
@@ -1117,18 +1113,33 @@ function getDefaultAnatomicalFocus(
   if (studioId === 'headneck-spaces') {
     return { focus: 'together', camId: 'axial34' };
   }
-  if (studioId === 'neuro-vascular') {
-    return { focus: 'together', camId: 'anterior34' };
-  }
   return null;
 }
 
-function getDefaultBrainInterior(typeId: string): {
+function getDefaultBrainInterior(
+  studioId: StudioKind,
+  typeId: string
+): {
   mode: BrainInteriorMode;
   camId: string;
   sliceAxis: SliceAxis;
   slicePos: number;
 } {
+  if (studioId === 'neuro-vascular') {
+    if (typeId === 'Epidural-Hematoma' || typeId === 'Subdural-Hematoma') {
+      return { mode: 'full', camId: 'anterior34', sliceAxis: 'axial', slicePos: 0.14 };
+    }
+    if (typeId === 'Venous-Sinus-CVST') {
+      return { mode: 'full', camId: 'sagittal', sliceAxis: 'axial', slicePos: 0.14 };
+    }
+    if (typeId === 'Basal-Ganglia-ICH') {
+      return { mode: 'axial', camId: 'axial', sliceAxis: 'axial', slicePos: 0.05 };
+    }
+    if (typeId === 'Aneurysmal-SAH') {
+      return { mode: 'glass', camId: 'basalWillis', sliceAxis: 'axial', slicePos: 0.08 };
+    }
+    return { mode: 'glass', camId: 'anterior34', sliceAxis: 'axial', slicePos: 0.16 };
+  }
   // Midline brainstem & basal cistern pathologies -> Right Hemisphere opens cleanly aside!
   if (typeId === 'PSP' || typeId === 'MSA' || typeId === 'CNS-TB' || typeId === 'Normal') {
     return { mode: 'open', camId: 'lat', sliceAxis: 'sagittal', slicePos: 0.02 };
@@ -1156,14 +1167,15 @@ export function Studio3DWorkspace({
   const isGlassBrainStudio =
     studioDef.id === 'neuro-dementia' ||
     studioDef.id === 'neuro-leukodystrophy' ||
-    studioDef.id === 'neuro-hiv-cns';
+    studioDef.id === 'neuro-hiv-cns' ||
+    studioDef.id === 'neuro-vascular';
 
   const [anatomicalFocus, setAnatomicalFocus] = useState<AnatomicalFocus>(() => {
     const def = getDefaultAnatomicalFocus(studioDef.id, activeType.id);
     return def ? def.focus : 'together';
   });
   const [brainViewMode, setBrainViewMode] = useState<BrainInteriorMode>(() =>
-    isGlassBrainStudio ? getDefaultBrainInterior(activeType.id).mode : 'open'
+    isGlassBrainStudio ? getDefaultBrainInterior(studioDef.id, activeType.id).mode : 'open'
   );
   const [cameraIdx, setCameraIdx] = useState(() => {
     const focusDef = getDefaultAnatomicalFocus(studioDef.id, activeType.id);
@@ -1171,7 +1183,7 @@ export function Studio3DWorkspace({
       const idx = studioDef.cameras.findIndex((c) => c.id === focusDef.camId);
       if (idx >= 0) return idx;
     } else if (isGlassBrainStudio) {
-      const targetId = getDefaultBrainInterior(activeType.id).camId;
+      const targetId = getDefaultBrainInterior(studioDef.id, activeType.id).camId;
       const idx = studioDef.cameras.findIndex((c) => c.id === targetId);
       if (idx >= 0) return idx;
     }
@@ -1190,14 +1202,14 @@ export function Studio3DWorkspace({
   const [manualTimeline, setManualTimeline] = useState<number | null>(null);
   const [sliceEnabled, setSliceEnabled] = useState(() => {
     if (!isGlassBrainStudio) return false;
-    const def = getDefaultBrainInterior(activeType.id);
+    const def = getDefaultBrainInterior(studioDef.id, activeType.id);
     return def.mode === 'axial' || def.mode === 'coronal';
   });
   const [slicePos, setSlicePos] = useState(() =>
-    isGlassBrainStudio ? getDefaultBrainInterior(activeType.id).slicePos : 0.05
+    isGlassBrainStudio ? getDefaultBrainInterior(studioDef.id, activeType.id).slicePos : 0.05
   );
   const [sliceAxis, setSliceAxis] = useState<SliceAxis>(() =>
-    isGlassBrainStudio ? getDefaultBrainInterior(activeType.id).sliceAxis : 'coronal'
+    isGlassBrainStudio ? getDefaultBrainInterior(studioDef.id, activeType.id).sliceAxis : 'coronal'
   );
   const [peeledIds, setPeeledIds] = useState<Set<string>>(() => new Set());
   const [hoveredLabel, setHoveredLabel] = useState<string | null>(null);
@@ -1250,7 +1262,7 @@ export function Studio3DWorkspace({
       }
     } else if (isGlassBrainStudio) {
       setAnatomicalFocus('together');
-      const def = getDefaultBrainInterior(activeType.id);
+      const def = getDefaultBrainInterior(studioDef.id, activeType.id);
       setBrainViewMode(def.mode);
       setSliceAxis(def.sliceAxis);
       setSlicePos(def.slicePos);
@@ -1270,17 +1282,22 @@ export function Studio3DWorkspace({
   const handleSelectBrainInterior = useCallback(
     (nextMode: BrainInteriorMode) => {
       setBrainViewMode(nextMode);
+      const isVasc = studioDef.id === 'neuro-vascular';
       if (nextMode === 'axial') {
         setSliceAxis('axial');
-        setSlicePos(0.06);
+        setSlicePos(isVasc ? 0.18 : 0.06);
         setSliceEnabled(true);
-        const idx = studioDef.cameras.findIndex((c) => c.id === 'above');
+        const idx = studioDef.cameras.findIndex((c) => c.id === (isVasc ? 'axial' : 'above'));
         if (idx >= 0) setCameraIdx(idx);
       } else if (nextMode === 'coronal') {
         setSliceAxis('coronal');
-        setSlicePos(0.14);
+        setSlicePos(isVasc ? 0.16 : 0.14);
         setSliceEnabled(true);
-        const idx = studioDef.cameras.findIndex((c) => c.id === 'ap');
+        const idx = studioDef.cameras.findIndex((c) => c.id === (isVasc ? 'anterior34' : 'ap'));
+        if (idx >= 0) setCameraIdx(idx);
+      } else if (nextMode === 'full') {
+        setSliceEnabled(false);
+        const idx = studioDef.cameras.findIndex((c) => c.id === 'anterior34');
         if (idx >= 0) setCameraIdx(idx);
       } else if (nextMode === 'open') {
         setSliceEnabled(false);
@@ -1288,12 +1305,12 @@ export function Studio3DWorkspace({
         if (idx >= 0) setCameraIdx(idx);
       } else {
         setSliceEnabled(false);
-        const idx = studioDef.cameras.findIndex((c) => c.id === 'ap');
+        const idx = studioDef.cameras.findIndex((c) => c.id === (isVasc ? 'anterior34' : 'ap'));
         if (idx >= 0) setCameraIdx(idx);
       }
       setCameraTrigger((t) => t + 1);
     },
-    [studioDef.cameras]
+    [studioDef.id, studioDef.cameras]
   );
 
   const focusOptions = STUDIO_FOCUS_OPTIONS[studioDef.id];
@@ -1877,12 +1894,19 @@ export function Studio3DWorkspace({
           {isGlassBrainStudio && (
             <div className="v2-s3d-focus-bar" role="group" aria-label="Brain interior view">
               {(
-                [
-                  { id: 'axial', label: 'Axial Cut' },
-                  { id: 'coronal', label: 'Coronal Cut' },
-                  { id: 'open', label: 'Open Brain' },
-                  { id: 'glass', label: 'Glass' },
-                ] as const
+                studioDef.id === 'neuro-vascular'
+                  ? ([
+                      { id: 'axial', label: 'Axial Cut' },
+                      { id: 'coronal', label: 'Coronal Cut' },
+                      { id: 'full', label: 'Full Brain' },
+                      { id: 'glass', label: 'Glass' },
+                    ] as const)
+                  : ([
+                      { id: 'axial', label: 'Axial Cut' },
+                      { id: 'coronal', label: 'Coronal Cut' },
+                      { id: 'open', label: 'Open Brain' },
+                      { id: 'glass', label: 'Glass' },
+                    ] as const)
               ).map((opt) => (
                 <button
                   key={opt.id}

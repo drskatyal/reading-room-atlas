@@ -63,7 +63,7 @@ export type StudioKind =
 
 export type AnatomicalGroup = 'glenoid' | 'humerus' | 'primary' | 'secondary';
 export type AnatomicalFocus = 'together' | AnatomicalGroup;
-export type BrainInteriorMode = 'open' | 'axial' | 'coronal' | 'glass';
+export type BrainInteriorMode = 'open' | 'full' | 'axial' | 'coronal' | 'glass';
 
 export interface Studio3DPart {
   id: string;
@@ -1211,11 +1211,14 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
     const isWhiteMatter = name.includes('white-matter');
     const isInternalCap = name.includes('internal-capsule');
     const isThalamus = name.includes('thalamus');
+    const isRightSide = name.includes('right') || (!name.includes('left') && pCenter.x < -0.03);
+    const isInsula = name.includes('insula');
     const isDeepMidline =
       isHipp ||
       isVent ||
       isThalamus ||
       isInternalCap ||
+      isInsula ||
       isMidbrain ||
       isPons ||
       isMedulla ||
@@ -1226,7 +1229,6 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
       name.includes('habenula') ||
       name.includes('choroid');
 
-    const isRightSide = name.includes('right') || (!name.includes('left') && pCenter.x > 0.03);
     const brainLayer: 'right-shell' | 'left-shell' | 'deep-core' = isDeepMidline
       ? 'deep-core'
       : isRightSide
@@ -1273,8 +1275,8 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
       defaultHex = '#c8bfb2';
     }
 
-    // Right hemisphere surgical shell glides open smoothly during "Open Brain" mode so you see straight inside!
-    if (brainLayer === 'right-shell') {
+    // Right hemisphere surgical shell glides open smoothly during "Open Brain" mode (except neuro-vascular where right hemisphere carries territorial/hematoma pathology!)
+    if (brainLayer === 'right-shell' && studio !== 'neuro-vascular') {
       dispPos = [1.55, 0.08, -0.04];
       dispRot = [0, -0.22, -0.14];
       isCutout = true;
@@ -1362,6 +1364,89 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
         colorHex = '#d6998c';
         defaultHex = '#d6998c';
       }
+    } else if (studio === 'neuro-vascular') {
+      const isRightMcaGyrus =
+        isRightSide &&
+        (name === 'right-inferior-frontal-gyrus' ||
+          name === 'right-middle-frontal-gyrus' ||
+          name === 'right-precentral-gyrus' ||
+          name === 'right-postcentral-gyrus' ||
+          name === 'right-supramarginal-gyrus' ||
+          name === 'right-angular-gyrus' ||
+          name === 'right-middle-temporal-gyrus' ||
+          name.includes('superior-temporal-gyrus'));
+
+      if (typeId === 'MCA-M1-ASPECTS') {
+        if (name === 'right-insula') {
+          colorHex = '#ff4b58';
+          defaultHex = '#ff4b58';
+          isAccent = true;
+          pinLabel = 'Right Insular Ribbon';
+          pinSub = 'Earliest ASPECTS Loss';
+        } else if (name === 'right-internal-capsule') {
+          colorHex = '#f29848';
+          defaultHex = '#f29848';
+          isAccent = true;
+        } else if (isRightMcaGyrus) {
+          colorHex = '#e04f5c';
+          defaultHex = '#e04f5c';
+          opacity = 0.34;
+        }
+      } else if (typeId === 'Watershed-Infarct') {
+        if (
+          name === 'right-middle-frontal-gyrus' ||
+          name === 'right-superior-parietal-lobule' ||
+          name === 'right-angular-gyrus'
+        ) {
+          colorHex = '#e8a246';
+          defaultHex = '#e8a246';
+          opacity = 0.30;
+        }
+      } else if (typeId === 'Epidural-Hematoma') {
+        if (name === 'right-lateral-ventricle') {
+          dispPos = [0.10, 0, 0];
+          dispScale = [0.84, 0.92, 0.94];
+        } else if (
+          name === 'right-middle-temporal-gyrus' ||
+          name === 'right-supramarginal-gyrus' ||
+          name === 'right-inferior-frontal-gyrus'
+        ) {
+          dispPos = [0.06, 0, 0];
+          colorHex = '#c9b3a3';
+          defaultHex = '#c9b3a3';
+        }
+      } else if (typeId === 'Subdural-Hematoma') {
+        if (name === 'right-lateral-ventricle') {
+          dispPos = [0.14, 0, 0];
+          dispScale = [0.78, 0.90, 0.92];
+        } else if (brainLayer === 'right-shell') {
+          dispPos = [0.05, 0, 0];
+        }
+      } else if (typeId === 'Aneurysmal-SAH') {
+        if (isVent) {
+          colorHex = '#48b8f0';
+          defaultHex = '#48b8f0';
+          dispScale = [1.24, 1.24, 1.18];
+        }
+      } else if (typeId === 'Basal-Ganglia-ICH') {
+        if (name === 'right-internal-capsule') {
+          colorHex = '#e8a454';
+          defaultHex = '#e8a454';
+          dispPos = [0.06, 0, 0];
+        } else if (name === 'right-lateral-ventricle') {
+          dispScale = [1.16, 1.14, 1.12];
+        }
+      } else if (typeId === 'Venous-Sinus-CVST') {
+        if (name === 'right-superior-frontal-gyrus' || name === 'right-superior-parietal-lobule') {
+          colorHex = '#d9544e';
+          defaultHex = '#d9544e';
+          isAccent = name === 'right-superior-parietal-lobule';
+          if (isAccent) {
+            pinLabel = 'Parasagittal Venous Infarct';
+            pinSub = 'Non-Arterial Hemorrhagic Zone';
+          }
+        }
+      }
     }
 
     const part = makePart(name, pinLabel, g, null, {
@@ -1382,6 +1467,30 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
   }
 
   // Add true sculpted 3D focal interior neuropathology meshes anchored to real GLB landmarks!
+  if (studio === 'neuro-vascular') {
+    const strokeSpecs = buildStrokePartSpecs(typeId);
+    for (const s of strokeSpecs) {
+      const part = makePart(s.id, s.label, s.corticalGeo, s.cancellousGeo, {
+        colorHex: s.colorHex,
+        defaultColorHex: s.defaultColorHex,
+        displacedPos: s.displacedPos,
+        displacedRot: s.displacedRot,
+        displacedScale: s.displacedScale,
+        explodePos: s.explodePos ?? [0, 0.08, 0],
+        pinSublabel: s.pinSublabel,
+        isNeighbor: s.isNeighbor,
+        isPathologyAccent: s.isPathologyAccent,
+        isCutoutFragment: s.isCutoutFragment,
+        anatomicalGroup: s.anatomicalGroup,
+        brainLayer: 'lesion',
+        opacity: s.opacity,
+      });
+      parts.push(part);
+      root.add(part.group);
+    }
+    return finalizeScene(root, parts, STROKE_MM_PER_UNIT);
+  }
+
   const lesions = buildBrainInteriorLesions(studio, typeId, landmarks);
   for (const l of lesions) {
     const part = makePart(l.id, l.label, l.geometry, null, {
@@ -1485,7 +1594,6 @@ export async function buildStudio3DScene(
   if (studio === 'renal-bosniak') return buildFromSculptedSpecs(buildRenalPartSpecs(typeId), 36.0);
   if (studio === 'liver-lirads') return buildFromSculptedSpecs(buildLiverPartSpecs(typeId), 62.0);
   if (studio === 'headneck-spaces') return buildFromSculptedSpecs(buildNeckPartSpecs(typeId), NECK_MM_PER_UNIT);
-  if (studio === 'neuro-vascular') return buildFromSculptedSpecs(buildStrokePartSpecs(typeId), STROKE_MM_PER_UNIT);
   return buildRealBrainScene(studio, typeId);
 }
 
@@ -1529,7 +1637,7 @@ export function applyStudioMaterialState(
       (isBrainShell && brainMode === 'glass');
     const targetGlassOpacity =
       isBrainShell && brainMode === 'glass'
-        ? 0.085
+        ? (part.baseOpacity ?? 0.095)
         : (part.baseOpacity ?? 0.22);
 
     for (const m of part.corticalMeshes) {
@@ -1547,7 +1655,7 @@ export function applyStudioMaterialState(
       } else if (wantGlass) {
         if (kind !== 'glass') {
           const gMat = createGlassBrainMaterial(
-            isBrainShell && brainMode === 'glass' ? '#9cb4d4' : part.colorHex,
+            isBrainShell && brainMode === 'glass' && part.baseOpacity === undefined ? '#9cb4d4' : part.colorHex,
             targetGlassOpacity
           );
           if (isBrainShell) gMat.side = THREE.DoubleSide;
