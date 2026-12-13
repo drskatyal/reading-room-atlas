@@ -4,6 +4,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { Drawer } from 'vaul';
 import {
   ArrowLeft,
+  Box,
   Camera,
   Check,
   ChevronDown,
@@ -1631,39 +1632,41 @@ export function Studio3DWorkspace({
               )}
             </div>
 
-            <div className="v2-menu-wrap">
-              <button
-                type="button"
-                className="v2-nav-link"
-                onClick={() => {
-                  setCameraMenuOpen((v) => !v);
-                  setStudioMenuOpen(false);
-                  setMoreMenuOpen(false);
-                }}
-                aria-label="Select camera angle"
-              >
-                <Camera size={13} />
-                <span>{activeCamera.label}</span>
-              </button>
-              {cameraMenuOpen && (
-                <div className="v2-menu-panel is-left">
-                  {studioDef.cameras.map((cam, idx) => (
-                    <button
-                      key={cam.id}
-                      type="button"
-                      className={`v2-menu-item ${idx === cameraIdx ? 'is-active' : ''}`}
-                      onClick={() => {
-                        setCameraIdx(idx);
-                        setCameraTrigger((t) => t + 1);
-                        setCameraMenuOpen(false);
-                      }}
-                    >
-                      <span>{cam.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
+            {!isShowingPlate && (
+              <div className="v2-menu-wrap">
+                <button
+                  type="button"
+                  className="v2-nav-link"
+                  onClick={() => {
+                    setCameraMenuOpen((v) => !v);
+                    setStudioMenuOpen(false);
+                    setMoreMenuOpen(false);
+                  }}
+                  aria-label="Select camera angle"
+                >
+                  <Camera size={13} />
+                  <span>{activeCamera.label}</span>
+                </button>
+                {cameraMenuOpen && (
+                  <div className="v2-menu-panel is-left">
+                    {studioDef.cameras.map((cam, idx) => (
+                      <button
+                        key={cam.id}
+                        type="button"
+                        className={`v2-menu-item ${idx === cameraIdx ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setCameraIdx(idx);
+                          setCameraTrigger((t) => t + 1);
+                          setCameraMenuOpen(false);
+                        }}
+                      >
+                        <span>{cam.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="v2-topbar-center">
@@ -1675,18 +1678,20 @@ export function Studio3DWorkspace({
 
           {/* Calm 4-Control Topbar Action Rail */}
           <div className="v2-topbar-right" style={{ gap: '6px' }}>
-            <button
-              type="button"
-              className={`v2-icon-btn ${showLabels && !isQuizMasked ? 'is-active' : ''}`}
-              onClick={() => {
-                if (!isQuizMasked) setShowLabels((v) => !v);
-              }}
-              disabled={isQuizMasked}
-              title="Toggle Pathology Callouts (N)"
-              aria-label="Toggle pathology callouts"
-            >
-              <Tag size={15} />
-            </button>
+            {!isShowingPlate && (
+              <button
+                type="button"
+                className={`v2-icon-btn ${showLabels && !isQuizMasked ? 'is-active' : ''}`}
+                onClick={() => {
+                  if (!isQuizMasked) setShowLabels((v) => !v);
+                }}
+                disabled={isQuizMasked}
+                title="Toggle Pathology Callouts (N)"
+                aria-label="Toggle pathology callouts"
+              >
+                <Tag size={15} />
+              </button>
+            )}
 
             <button
               type="button"
@@ -1726,6 +1731,23 @@ export function Studio3DWorkspace({
 
               {moreMenuOpen && (
                 <div className="v2-menu-panel">
+                  {atlasPlate && (
+                    <>
+                      <button
+                        type="button"
+                        className={`v2-menu-item ${stageMode === '3d' ? 'is-active' : ''}`}
+                        onClick={() => {
+                          setStageMode((m) => (m === 'plate' ? '3d' : 'plate'));
+                          setMoreMenuOpen(false);
+                        }}
+                      >
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                          <Box size={13} /> {stageMode === 'plate' ? '3D Model View (Beta)' : 'Return to Atlas Plate'}
+                        </span>
+                      </button>
+                      <div className="v2-menu-sep" />
+                    </>
+                  )}
                   <button
                     type="button"
                     className={`v2-menu-item ${sliceEnabled ? 'is-active' : ''}`}
@@ -1886,8 +1908,8 @@ export function Studio3DWorkspace({
           <div className="v2-s3d-main">
             {/* Clean Zero-Clutter 3D Stage */}
             <div className={`v2-s3d-stage ${compareIds.length > 0 ? 'is-compare' : ''}`}>
-        {/* Clean 2-Way Stage Mode Toggle: Illustrated Atlas Plate vs Interactive 3D Spin */}
-        {atlasPlate && compareIds.length === 0 && (
+        {/* Clean Stage Mode Toggle: Shown for 2D/3D hybrid studios (hidden on pure Brain Atlas plates unless user entered 3D from More menu) */}
+        {atlasPlate && !atlasPlate.hide3DToggle && compareIds.length === 0 && (
           <div className="v2-stage-mode-switch" role="tablist" aria-label="Stage view mode">
             <button
               type="button"
@@ -1906,6 +1928,18 @@ export function Studio3DWorkspace({
               onClick={() => setStageMode('3d')}
             >
               3D Spin
+            </button>
+          </div>
+        )}
+
+        {atlasPlate && atlasPlate.hide3DToggle && stageMode === '3d' && compareIds.length === 0 && (
+          <div className="v2-stage-mode-switch" role="group" aria-label="Return to illustrated atlas">
+            <button
+              type="button"
+              className="is-active"
+              onClick={() => setStageMode('plate')}
+            >
+              ← Illustrated Atlas
             </button>
           </div>
         )}

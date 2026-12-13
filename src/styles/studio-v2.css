@@ -1998,6 +1998,76 @@
   box-sizing: border-box;
 }
 
+.v2-atlas-stage.is-no-top-switch {
+  padding-top: 24px;
+}
+
+.v2-atlas-compare-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--v2-line-strong);
+  background: rgba(8, 11, 18, 0.86);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.v2-atlas-compare-switch.is-top-center {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+}
+
+.v2-atlas-compare-switch.is-frame-corner {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 12;
+  background: rgba(8, 10, 16, 0.8);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+}
+
+.v2-atlas-compare-switch button {
+  height: 26px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-ink-2);
+  font-family: var(--v2-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.v2-atlas-compare-switch.is-frame-corner button {
+  height: 23px;
+  padding: 0 10px;
+  font-size: 9.5px;
+}
+
+.v2-atlas-compare-switch button:hover {
+  color: var(--v2-ink-1);
+}
+
+.v2-atlas-compare-switch button.is-active {
+  background: var(--v2-gold-soft);
+  color: var(--v2-gold-bright);
+  box-shadow: inset 0 0 0 1px var(--v2-gold-line);
+}
+
+.v2-atlas-compare-switch button.is-active.is-pathology {
+  background: rgba(235, 62, 78, 0.2);
+  color: #ff9da5;
+  box-shadow: inset 0 0 0 1px rgba(239, 75, 87, 0.52);
+}
+
 .v2-atlas-canvas-wrap {
   flex: 1;
   min-height: 0;
@@ -2034,6 +2104,15 @@
   width: 100%;
   height: 100%;
   pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+
+.v2-atlas-svg.is-visible {
+  opacity: 1;
+}
+
+.v2-atlas-svg.is-hidden {
+  opacity: 0;
 }
 
 .v2-atlas-pin {

@@ -17,12 +17,50 @@ export interface AtlasPlateVectorArrow {
   y2: number;
 }
 
+export type AtlasPlateOverlay =
+  | {
+      kind: 'path';
+      d: string;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      dash?: string;
+      opacity?: number;
+    }
+  | {
+      kind: 'ellipse';
+      cx: number;
+      cy: number;
+      rx: number;
+      ry: number;
+      rot?: number;
+      fill?: string;
+      stroke?: string;
+      strokeWidth?: number;
+      dash?: string;
+      opacity?: number;
+    }
+  | {
+      kind: 'line';
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      stroke: string;
+      strokeWidth?: number;
+      dash?: string;
+      opacity?: number;
+    };
+
 export interface AtlasPlateConfig {
   src: string;
   title: string;
   defaultMode: 'plate' | '3d';
+  /** When true (Brain studios), keeps the stage cleanly in Illustrated Atlas mode without cluttering it with 3D Brain buttons (3D remains available in the More menu). */
+  hide3DToggle?: boolean;
   hotspots: AtlasPlateHotspot[];
   vectorArrow?: AtlasPlateVectorArrow;
+  overlays?: AtlasPlateOverlay[];
 }
 
 const PLATES = {
@@ -43,6 +81,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.willis,
         title: 'Circle of Willis — Arterial Polygon Roadmap',
         defaultMode: 'plate',
+        hide3DToggle: true,
         hotspots: [
           {
             id: 'ica',
@@ -93,12 +132,45 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.axialBrain,
         title: 'Acute Right M1 MCA Occlusion — ASPECTS Ganglionic Plane',
         defaultMode: 'plate',
+        hide3DToggle: true,
+        overlays: [
+          // Right MCA cortical & deep territory wedge (visibly sparing anterior ACA & posterior PCA!)
+          {
+            kind: 'path',
+            d: 'M 43.2 38 C 36.8 27, 30.8 31, 30.6 48.5 C 30.5 64, 34.8 73, 41.2 64 C 44.5 55, 44.8 45, 43.2 38 Z',
+            fill: 'rgba(235, 62, 78, 0.36)',
+            stroke: '#ff7c88',
+            strokeWidth: 0.55,
+            dash: '1.6 1.0',
+          },
+          // Brighter highlight on Right Insular Ribbon & Lentiform Nucleus
+          {
+            kind: 'ellipse',
+            cx: 38.8,
+            cy: 47,
+            rx: 1.5,
+            ry: 6.2,
+            fill: 'rgba(255, 76, 92, 0.56)',
+            stroke: '#ffb0b8',
+            strokeWidth: 0.4,
+          },
+          {
+            kind: 'ellipse',
+            cx: 42.4,
+            cy: 44.2,
+            rx: 2.2,
+            ry: 5.2,
+            fill: 'rgba(244, 152, 66, 0.52)',
+            stroke: '#ffd08a',
+            strokeWidth: 0.4,
+          },
+        ],
         hotspots: [
           {
             id: 'insula',
             num: 1,
             x: 38.2,
-            y: 48.8,
+            y: 49.5,
             label: 'Loss of Right Insular Ribbon',
             shortLabel: 'Insular Ribbon',
             badge: 'EARLIEST CT SIGN',
@@ -109,7 +181,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'lentiform',
             num: 2,
             x: 42.8,
-            y: 42.2,
+            y: 42.0,
             label: 'Obscured Right Lentiform Nucleus',
             shortLabel: 'Lentiform',
             badge: 'DEEP ASPECTS (-1)',
@@ -146,13 +218,25 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.axialBrain,
         title: 'Hemodynamic Borderzone ("String of Pearls") Infarct',
         defaultMode: 'plate',
+        hide3DToggle: true,
+        overlays: [
+          // 5 glowing amber-gold "String of Pearls" beads in right deep white matter
+          { kind: 'ellipse', cx: 41.2, cy: 29.5, rx: 1.5, ry: 2.1, fill: 'rgba(246, 174, 56, 0.82)', stroke: '#ffe29a', strokeWidth: 0.35 },
+          { kind: 'ellipse', cx: 40.4, cy: 36.2, rx: 1.6, ry: 2.2, fill: 'rgba(246, 174, 56, 0.82)', stroke: '#ffe29a', strokeWidth: 0.35 },
+          { kind: 'ellipse', cx: 39.8, cy: 43.5, rx: 1.6, ry: 2.2, fill: 'rgba(246, 174, 56, 0.82)', stroke: '#ffe29a', strokeWidth: 0.35 },
+          { kind: 'ellipse', cx: 40.2, cy: 51.8, rx: 1.6, ry: 2.2, fill: 'rgba(246, 174, 56, 0.82)', stroke: '#ffe29a', strokeWidth: 0.35 },
+          { kind: 'ellipse', cx: 41.0, cy: 59.5, rx: 1.5, ry: 2.1, fill: 'rgba(246, 174, 56, 0.82)', stroke: '#ffe29a', strokeWidth: 0.35 },
+          // Anterior ACA-MCA & posterior MCA-PCA cortical wedges
+          { kind: 'path', d: 'M 36.5 21 L 41.5 26 L 34.5 28 Z', fill: 'rgba(235, 92, 68, 0.48)', stroke: '#ff9c8a', strokeWidth: 0.4 },
+          { kind: 'path', d: 'M 36.5 74 L 41.5 68 L 35.0 66 Z', fill: 'rgba(235, 92, 68, 0.48)', stroke: '#ff9c8a', strokeWidth: 0.4 },
+        ],
         hotspots: [
           {
             id: 'internal-bz',
             num: 1,
-            x: 41.5,
-            y: 35.5,
-            label: 'Internal Borderzone (Deep White Matter)',
+            x: 40.5,
+            y: 36.2,
+            label: 'Internal Borderzone ("String of Pearls")',
             shortLabel: 'String of Pearls',
             badge: 'HEMODYNAMIC SIGN',
             summary: 'Linear chain of >= 3 confluent DWI-bright infarcts along the centrum semiovale between deep lenticulostriate and cortical perforators.',
@@ -161,8 +245,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'ant-bz',
             num: 2,
-            x: 38.5,
-            y: 23,
+            x: 37.5,
+            y: 23.5,
             label: 'Anterior Cortical Borderzone (ACA–MCA)',
             shortLabel: 'ACA–MCA Zone',
             badge: 'EXTERNAL WATERSHED',
@@ -172,8 +256,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'post-bz',
             num: 3,
-            x: 38.5,
-            y: 72,
+            x: 38.0,
+            y: 71.5,
             label: 'Posterior Cortical Borderzone (MCA–PCA)',
             shortLabel: 'MCA–PCA Zone',
             badge: 'EXTERNAL WATERSHED',
@@ -199,13 +283,28 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.axialBrain,
         title: 'Acute Arterial Epidural Hematoma (EDH) — Suture Boundaries',
         defaultMode: 'plate',
+        hide3DToggle: true,
+        overlays: [
+          // Unmistakable glossy crimson BICONVEX LENS strictly stopping between Coronal & Lambdoid sutures!
+          {
+            kind: 'path',
+            d: 'M 33.6 26.5 C 28.6 40, 28.6 61, 35.0 76.5 C 38.4 61, 38.0 40, 33.6 26.5 Z',
+            fill: 'rgba(232, 38, 56, 0.78)',
+            stroke: '#ff8a94',
+            strokeWidth: 0.6,
+          },
+          // Golden Coronal & Lambdoid Suture stop lines
+          { kind: 'line', x1: 31.8, y1: 20.5, x2: 37.2, y2: 24.5, stroke: '#f5cb68', strokeWidth: 0.85 },
+          { kind: 'line', x1: 36.5, y1: 87.2, x2: 41.5, y2: 83.2, stroke: '#f5cb68', strokeWidth: 0.85 },
+        ],
+        vectorArrow: { x1: 36.5, y1: 50, x2: 45.5, y2: 50 },
         hotspots: [
           {
             id: 'edh-pocket',
             num: 1,
-            x: 30.8,
-            y: 47,
-            label: 'Biconvex (Lentiform) Epidural Space',
+            x: 32.8,
+            y: 50,
+            label: 'Biconvex (Lentiform) Epidural Hematoma',
             shortLabel: 'Biconvex EDH',
             badge: 'ARTERIAL BLEED',
             summary: 'High-pressure Middle Meningeal Artery blood strips dura off the inner table, bulging inward like a smooth biconvex lens.',
@@ -216,26 +315,26 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             num: 2,
             x: 34.8,
             y: 22.5,
-            label: 'Coronal Suture (Anterior Stop)',
+            label: 'Coronal Suture (Anterior Hard Stop)',
             shortLabel: 'Coronal Suture',
-            badge: 'HARD BOUNDARY',
+            badge: 'RESPECTS SUTURES',
             summary: 'Periosteal dura fuses tightly into cranial sutures — an EDH strictly STOPS here and cannot cross anteriorly into the frontal bone.',
             isPathology: true,
           },
           {
             id: 'lambdoid-suture',
             num: 3,
-            x: 39.5,
+            x: 39.2,
             y: 85.2,
-            label: 'Lambdoid Suture (Posterior Stop)',
+            label: 'Lambdoid Suture (Posterior Hard Stop)',
             shortLabel: 'Lambdoid Suture',
-            badge: 'HARD BOUNDARY',
+            badge: 'RESPECTS SUTURES',
             summary: 'Posterior suture anchor limiting EDH expansion; unlike SDH, EDH can cross the midline falx or tentorium because it sits outside dura.',
           },
           {
             id: 'midline-shift',
             num: 4,
-            x: 48.5,
+            x: 48.8,
             y: 44,
             label: 'Septum Pellucidum & Midline Shift',
             shortLabel: 'Midline Shift',
@@ -251,13 +350,26 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.axialBrain,
         title: 'Acute Venous Subdural Hematoma (SDH) — Sweeps Across Sutures',
         defaultMode: 'plate',
+        hide3DToggle: true,
+        overlays: [
+          // Sweeping ruby-crimson CRESCENT crossing BOTH Coronal & Lambdoid sutures, stopping cleanly at midline Falx!
+          {
+            kind: 'path',
+            d: 'M 49.0 11.4 C 33.5 13.5, 28.8 33.5, 29.2 51.5 C 29.6 70.5, 35.2 86.2, 49.0 88.2 C 39.2 84.0, 33.6 69.0, 33.4 51.5 C 33.2 34.5, 37.8 16.8, 49.0 11.4 Z',
+            fill: 'rgba(204, 30, 52, 0.78)',
+            stroke: '#ff7a88',
+            strokeWidth: 0.55,
+          },
+          // Golden Midline Falx hard-stop boundary
+          { kind: 'line', x1: 50, y1: 10.5, x2: 50, y2: 89.0, stroke: '#f5cb68', strokeWidth: 0.7, dash: '2.0 1.2' },
+        ],
         hotspots: [
           {
             id: 'sdh-crescent',
             num: 1,
-            x: 32,
-            y: 34,
-            label: 'Crescentic Subdural Potential Space',
+            x: 31.6,
+            y: 44,
+            label: 'Crescentic Subdural Hematoma',
             shortLabel: 'Crescentic SDH',
             badge: 'VENOUS SHEAR',
             summary: 'Torn cortical bridging veins spread smoothly between dura and arachnoid as a concavo-convex crescent hugging the entire right convexity.',
@@ -266,7 +378,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'crosses-suture',
             num: 2,
-            x: 34.8,
+            x: 35.5,
             y: 22.5,
             label: 'Sweeps Freely Across Coronal Suture',
             shortLabel: 'Crosses Sutures',
@@ -304,12 +416,26 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.willis,
         title: 'Ruptured AComm Berry Aneurysm & Basal Cistern SAH',
         defaultMode: 'plate',
+        hide3DToggle: true,
+        overlays: [
+          // 5-Pointed crimson Suprasellar & Sylvian Star SAH
+          {
+            kind: 'path',
+            d: 'M 50 37 L 53.5 44.5 L 63.5 45 L 55.2 51.5 L 57.5 60.5 L 50 54.5 L 42.5 60.5 L 44.8 51.5 L 36.5 45 L 46.5 44.5 Z',
+            fill: 'rgba(230, 38, 56, 0.44)',
+            stroke: '#ff7682',
+            strokeWidth: 0.45,
+          },
+          // Glowing golden AComm Berry Aneurysm + crimson Daughter Bleb
+          { kind: 'ellipse', cx: 50, cy: 39.2, rx: 2.3, ry: 3.1, fill: 'rgba(250, 184, 54, 0.94)', stroke: '#fff0b2', strokeWidth: 0.45 },
+          { kind: 'ellipse', cx: 51.8, cy: 35.8, rx: 0.95, ry: 1.2, fill: '#ff2b44', stroke: '#ff9ca8', strokeWidth: 0.3 },
+        ],
         hotspots: [
           {
             id: 'acomm-aneurysm',
             num: 1,
             x: 50,
-            y: 40,
+            y: 39.2,
             label: 'AComm Saccular Berry Aneurysm (~35%)',
             shortLabel: 'AComm Aneurysm',
             badge: 'RUPTURE SOURCE',
@@ -320,7 +446,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'suprasellar',
             num: 2,
             x: 50,
-            y: 49,
+            y: 51,
             label: 'Suprasellar Cistern (5-Pointed Blood Star)',
             shortLabel: 'Basal Star SAH',
             badge: 'NCCT HALLMARK',
@@ -341,7 +467,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'pcomm-alt',
             num: 4,
             x: 45,
-            y: 58,
+            y: 59,
             label: 'PComm Junction (Second Classic Site)',
             shortLabel: 'PComm Check',
             badge: 'BOARD PEARL',
@@ -356,11 +482,22 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.axialBrain,
         title: 'Hypertensive Putaminal Hemorrhage + IVH Extension',
         defaultMode: 'plate',
+        hide3DToggle: true,
+        overlays: [
+          // Soft golden perihematomal edema rim
+          { kind: 'ellipse', cx: 41.8, cy: 45.2, rx: 4.6, ry: 8.6, fill: 'rgba(244, 186, 72, 0.36)', stroke: '#f7ca72', strokeWidth: 0.35, dash: '1.2 0.8' },
+          // Glossy crimson Putaminal Hematoma core
+          { kind: 'ellipse', cx: 41.6, cy: 45.0, rx: 2.9, ry: 6.1, fill: 'rgba(226, 34, 52, 0.88)', stroke: '#ff8a94', strokeWidth: 0.45 },
+          // Medial IVH rupture bridging into frontal horn + pooling in occipital horn
+          { kind: 'path', d: 'M 43.8 41.5 Q 46.0 39.2 47.4 37.5', stroke: '#ff4254', strokeWidth: 1.5 },
+          { kind: 'ellipse', cx: 47.4, cy: 37.2, rx: 1.1, ry: 2.6, rot: -18, fill: 'rgba(238, 42, 60, 0.86)' },
+          { kind: 'ellipse', cx: 42.6, cy: 64.5, rx: 1.3, ry: 3.1, rot: 14, fill: 'rgba(232, 38, 56, 0.80)' },
+        ],
         hotspots: [
           {
             id: 'putamen',
             num: 1,
-            x: 40.8,
+            x: 40.6,
             y: 44.5,
             label: 'Right Putamen (Primary ICH Epicenter)',
             shortLabel: 'Putamen ICH',
@@ -371,8 +508,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'int-cap',
             num: 2,
-            x: 44.8,
-            y: 47.5,
+            x: 45.0,
+            y: 47.8,
             label: 'Internal Capsule Compression',
             shortLabel: 'Internal Capsule',
             badge: 'MOTOR DEFICIT',
@@ -382,7 +519,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'ivh',
             num: 3,
-            x: 47.2,
+            x: 47.4,
             y: 35.8,
             label: 'Intraventricular Rupture (IVH)',
             shortLabel: 'IVH Extension',
@@ -394,7 +531,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'thalamus',
             num: 4,
             x: 46.8,
-            y: 55.2,
+            y: 55.8,
             label: 'Adjacent Thalamus (Second Hypertensive Site)',
             shortLabel: 'Thalamus',
             badge: 'DIFFERENTIAL',
@@ -409,6 +546,25 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.sinuses,
         title: 'Superior Sagittal Sinus Thrombosis (CVST)',
         defaultMode: 'plate',
+        hide3DToggle: true,
+        overlays: [
+          // Crimson intraluminal SSS thrombus cast
+          {
+            kind: 'path',
+            d: 'M 47.5 11.5 C 37.5 16, 32.0 34, 30.8 63.5',
+            fill: 'none',
+            stroke: 'rgba(242, 48, 66, 0.84)',
+            strokeWidth: 2.1,
+          },
+          // Golden Empty Delta Triangle right at Torcula Herophili
+          {
+            kind: 'path',
+            d: 'M 30.8 61.5 L 28.4 67.5 L 33.2 67.5 Z',
+            fill: 'rgba(20, 24, 34, 0.72)',
+            stroke: '#f5cf6b',
+            strokeWidth: 0.7,
+          },
+        ],
         hotspots: [
           {
             id: 'sss',
@@ -527,13 +683,16 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.neckAxial,
         title: 'Deep-Lobe Parotid Pleomorphic Adenoma — Anteromedial PPS Shift',
         defaultMode: 'plate',
-        vectorArrow: { x1: 33.5, y1: 52, x2: 43, y2: 44.5 },
+        overlays: [
+          { kind: 'ellipse', cx: 35.8, cy: 50.8, rx: 3.8, ry: 3.1, rot: -24, fill: 'rgba(130, 198, 245, 0.68)', stroke: '#bce4ff', strokeWidth: 0.6 },
+        ],
+        vectorArrow: { x1: 35.5, y1: 51, x2: 43.2, y2: 44.2 },
         hotspots: [
           {
             id: 'parotid-mass',
             num: 1,
-            x: 33,
-            y: 52,
+            x: 32.5,
+            y: 52.5,
             label: 'Deep-Lobe Parotid Space Mass',
             shortLabel: 'Deep Parotid',
             badge: 'T2 LIGHT-BULB',
@@ -543,7 +702,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'tunnel',
             num: 2,
-            x: 36.5,
+            x: 36.8,
             y: 49.5,
             label: 'Widened Stylomandibular Tunnel',
             shortLabel: 'Dumbbell Tunnel',
@@ -554,8 +713,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'pps-shift',
             num: 3,
-            x: 41.5,
-            y: 46,
+            x: 42.0,
+            y: 45.2,
             label: 'PPS Fat Pushed ANTEROMEDIALLY',
             shortLabel: 'PPS Shift',
             badge: 'HARNSBERGER RULE',
@@ -566,7 +725,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'carotid-post',
             num: 4,
             x: 39.5,
-            y: 56,
+            y: 57.2,
             label: 'Carotid Sheath Pushed Posteriorly',
             shortLabel: 'Carotid Intact',
             badge: 'DIFFERENTIATOR',
@@ -581,7 +740,10 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.neckAxial,
         title: 'Carotid Body Paraganglioma — Lyre Sign & Anterior PPS Shift',
         defaultMode: 'plate',
-        vectorArrow: { x1: 39.5, y1: 55.5, x2: 40.5, y2: 43 },
+        overlays: [
+          { kind: 'ellipse', cx: 39.6, cy: 55.2, rx: 2.8, ry: 3.4, fill: 'rgba(232, 46, 62, 0.72)', stroke: '#ff969e', strokeWidth: 0.6 },
+        ],
+        vectorArrow: { x1: 39.8, y1: 54.5, x2: 40.6, y2: 42.5 },
         hotspots: [
           {
             id: 'cbt-lyre',
@@ -609,7 +771,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'pps-ant',
             num: 3,
             x: 40.5,
-            y: 46.5,
+            y: 45.5,
             label: 'PPS Fat Pushed Straight ANTERIORLY',
             shortLabel: 'PPS Anterior',
             badge: 'HARNSBERGER RULE',
@@ -619,8 +781,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'parotid-lat',
             num: 4,
-            x: 32.5,
-            y: 52,
+            x: 32.2,
+            y: 52.0,
             label: 'Parotid Gland Pushed Laterally',
             shortLabel: 'Parotid Spared',
             badge: 'FAT PLANE INTACT',
@@ -635,7 +797,10 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.neckAxial,
         title: 'Vagal Schwannoma — Co-Displaces ICA & ECA Anteriorly',
         defaultMode: 'plate',
-        vectorArrow: { x1: 38.5, y1: 57.5, x2: 40.5, y2: 44 },
+        overlays: [
+          { kind: 'ellipse', cx: 38.6, cy: 56.8, rx: 2.7, ry: 3.3, fill: 'rgba(238, 152, 62, 0.74)', stroke: '#ffd296', strokeWidth: 0.6 },
+        ],
+        vectorArrow: { x1: 39.2, y1: 56.0, x2: 40.6, y2: 43.2 },
         hotspots: [
           {
             id: 'vagal-mass',
@@ -688,7 +853,10 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.neckAxial,
         title: 'Retropharyngeal Space Abscess — Airway & Mediastinal Emergency',
         defaultMode: 'plate',
-        vectorArrow: { x1: 50, y1: 54.5, x2: 50, y2: 45 },
+        overlays: [
+          { kind: 'ellipse', cx: 50, cy: 53.5, rx: 5.8, ry: 2.5, fill: 'rgba(184, 206, 86, 0.56)', stroke: '#ef4b57', strokeWidth: 0.9 },
+        ],
+        vectorArrow: { x1: 50, y1: 53.5, x2: 50, y2: 43.5 },
         hotspots: [
           {
             id: 'rpa-slit',
@@ -705,7 +873,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'airway-bow',
             num: 2,
             x: 50,
-            y: 47,
+            y: 45.2,
             label: 'Posterior Pharyngeal Wall Bowed ANTERIORLY',
             shortLabel: 'Airway Bowed',
             badge: 'OBSTRUCTION RISK',
@@ -716,7 +884,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'longus-colli',
             num: 3,
             x: 50,
-            y: 57.5,
+            y: 59.2,
             label: 'Prevertebral Longus Colli Stay Flat Posteriorly',
             shortLabel: 'Longus Colli Flat',
             badge: 'VS PERIVERTEBRAL',
@@ -741,7 +909,10 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.neckAxial,
         title: 'Peritonsillar Abscess (Quinsy) — Posterolateral PPS Shift',
         defaultMode: 'plate',
-        vectorArrow: { x1: 45, y1: 45.5, x2: 38, y2: 51 },
+        overlays: [
+          { kind: 'ellipse', cx: 45.4, cy: 45.2, rx: 2.6, ry: 3.8, fill: 'rgba(184, 206, 86, 0.56)', stroke: '#ef4b57', strokeWidth: 0.85 },
+        ],
+        vectorArrow: { x1: 45.0, y1: 45.5, x2: 37.8, y2: 51.2 },
         hotspots: [
           {
             id: 'tonsil',
@@ -757,7 +928,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'airway-dev',
             num: 2,
-            x: 50,
+            x: 50.5,
             y: 45.5,
             label: 'Medial Bulge & Contralateral Uvular Deviation',
             shortLabel: 'Airway Shift',
@@ -768,8 +939,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'pps-postlat',
             num: 3,
-            x: 40.5,
-            y: 48.5,
+            x: 40.2,
+            y: 49.0,
             label: 'PPS Fat Pushed POSTEROLATERALLY',
             shortLabel: 'PPS Shift',
             badge: 'HARNSBERGER RULE',
@@ -780,7 +951,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'ica-safety',
             num: 4,
             x: 40.5,
-            y: 55,
+            y: 55.8,
             label: 'Distance to Internal Carotid Artery',
             shortLabel: 'ICA Safety Check',
             badge: 'ENT CHECKLIST',
@@ -795,13 +966,16 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.neckAxial,
         title: 'Masticator Space Mass — Posteromedial PPS Shift',
         defaultMode: 'plate',
-        vectorArrow: { x1: 35.5, y1: 37, x2: 43, y2: 50 },
+        overlays: [
+          { kind: 'ellipse', cx: 36.5, cy: 36.5, rx: 4.0, ry: 5.5, rot: 26, fill: 'rgba(226, 48, 76, 0.56)', stroke: '#ff96a8', strokeWidth: 0.6 },
+        ],
+        vectorArrow: { x1: 36.2, y1: 37.5, x2: 43.2, y2: 50.2 },
         hotspots: [
           {
             id: 'masticator-ramus',
             num: 1,
             x: 36.5,
-            y: 36,
+            y: 35.5,
             label: 'Mandibular Ramus & Pterygoid Sling',
             shortLabel: 'Masticator Mass',
             badge: 'BONE DESTRUCTION',
@@ -811,8 +985,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'pps-postmed',
             num: 2,
-            x: 40.5,
-            y: 48,
+            x: 40.8,
+            y: 48.5,
             label: 'PPS Fat Pushed POSTEROMEDIALLY',
             shortLabel: 'PPS Shift',
             badge: 'HARNSBERGER RULE',
@@ -822,8 +996,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'v3-spread',
             num: 3,
-            x: 39,
-            y: 42,
+            x: 39.2,
+            y: 41.5,
             label: 'V3 Perineural Spread Corridor (Foramen Ovale)',
             shortLabel: 'V3 Nerve Check',
             badge: 'CRITICAL STAGING',
@@ -833,7 +1007,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             id: 'parotid-post',
             num: 4,
             x: 32.5,
-            y: 52,
+            y: 52.5,
             label: 'Parotid Gland Preserved Posteriorly',
             shortLabel: 'Parotid Plane',
             badge: 'COMPARTMENT CHECK',
@@ -856,10 +1030,47 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
       typeId === 'CJD';
 
     if (useAxial) {
+      const axialOverlays: AtlasPlateOverlay[] =
+        typeId === 'Toxoplasmosis'
+          ? [
+              { kind: 'ellipse', cx: 42.5, cy: 45, rx: 2.8, ry: 3.8, fill: 'rgba(24, 18, 28, 0.55)', stroke: '#ff4858', strokeWidth: 0.9 },
+              { kind: 'ellipse', cx: 43.8, cy: 42.8, rx: 0.85, ry: 1.0, fill: '#f5cb68' },
+              { kind: 'ellipse', cx: 57.5, cy: 45, rx: 2.2, ry: 3.0, fill: 'rgba(24, 18, 28, 0.55)', stroke: '#ff4858', strokeWidth: 0.8 },
+            ]
+          : typeId === 'Cryptococcus'
+            ? [
+                { kind: 'ellipse', cx: 41.5, cy: 43.5, rx: 1.2, ry: 1.5, fill: 'rgba(86, 206, 240, 0.72)', stroke: '#bceeff', strokeWidth: 0.35 },
+                { kind: 'ellipse', cx: 43.4, cy: 45.8, rx: 1.1, ry: 1.4, fill: 'rgba(86, 206, 240, 0.72)', stroke: '#bceeff', strokeWidth: 0.35 },
+                { kind: 'ellipse', cx: 41.6, cy: 47.4, rx: 1.0, ry: 1.3, fill: 'rgba(86, 206, 240, 0.72)', stroke: '#bceeff', strokeWidth: 0.35 },
+                { kind: 'ellipse', cx: 58.2, cy: 44.5, rx: 1.1, ry: 1.4, fill: 'rgba(86, 206, 240, 0.72)', stroke: '#bceeff', strokeWidth: 0.35 },
+              ]
+            : typeId === 'PML'
+              ? [
+                  {
+                    kind: 'path',
+                    d: 'M 33 58 C 31.5 67, 36.5 78, 42.5 76 C 40.5 68, 38.5 61, 33 58 Z',
+                    fill: 'rgba(238, 134, 68, 0.52)',
+                    stroke: '#ffba82',
+                    strokeWidth: 0.55,
+                  },
+                ]
+              : typeId === 'HIV-Enceph'
+                ? [
+                    { kind: 'ellipse', cx: 44.0, cy: 36.0, rx: 3.2, ry: 7.5, fill: 'rgba(92, 174, 230, 0.38)', stroke: '#9cd8ff', strokeWidth: 0.45, dash: '1.2 0.8' },
+                    { kind: 'ellipse', cx: 56.0, cy: 36.0, rx: 3.2, ry: 7.5, fill: 'rgba(92, 174, 230, 0.38)', stroke: '#9cd8ff', strokeWidth: 0.45, dash: '1.2 0.8' },
+                  ]
+                : [
+                    // CJD cortical ribboning
+                    { kind: 'path', d: 'M 34 25 C 30.5 34, 30.5 46, 33 55', fill: 'none', stroke: '#ff4b5e', strokeWidth: 1.3 },
+                    { kind: 'ellipse', cx: 46.2, cy: 52.8, rx: 2.0, ry: 4.2, fill: 'rgba(255, 75, 94, 0.46)' },
+                  ];
+
       return {
         src: PLATES.axialBrain,
         title: 'Internal Brain Compartments — Axial MRI Landmark Guide',
         defaultMode: 'plate',
+        hide3DToggle: true,
+        overlays: axialOverlays,
         hotspots: [
           {
             id: 'bg-zone',
@@ -880,7 +1091,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'cortex-ribbon',
             num: 2,
-            x: 35,
+            x: 34.5,
             y: 34,
             label: 'Cortical Ribbon & Subcortical U-Fibers',
             shortLabel: 'Cortex / U-Fibers',
@@ -896,8 +1107,8 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
           {
             id: 'perivent-wm',
             num: 3,
-            x: 43,
-            y: 34,
+            x: 43.2,
+            y: 33.5,
             label: 'Periventricular White Matter',
             shortLabel: 'Periventricular WM',
             badge: typeId === 'HIV-Enceph' ? 'PRIMARY SITE' : 'WHITE MATTER',
@@ -921,10 +1132,25 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
       };
     }
 
+    const deepOverlays: AtlasPlateOverlay[] =
+      typeId === 'Alzheimer'
+        ? [{ kind: 'ellipse', cx: 56, cy: 61, rx: 4.2, ry: 3.4, rot: -24, fill: 'rgba(235, 62, 78, 0.50)', stroke: '#ff8a94', strokeWidth: 0.6 }]
+        : typeId === 'NPH'
+          ? [{ kind: 'ellipse', cx: 52, cy: 38, rx: 9.5, ry: 6.2, fill: 'rgba(56, 189, 248, 0.34)', stroke: '#7dd3fc', strokeWidth: 0.6, dash: '1.4 0.9' }]
+          : typeId === 'PCNSL'
+            ? [{ kind: 'ellipse', cx: 50, cy: 36, rx: 5.5, ry: 4.0, fill: 'rgba(226, 48, 68, 0.62)', stroke: '#ff8e9a', strokeWidth: 0.6 }]
+            : typeId === 'PSP' || typeId === 'MSA' || typeId === 'CNS-TB'
+              ? [{ kind: 'ellipse', cx: 51, cy: 70, rx: 4.0, ry: 6.5, fill: 'rgba(238, 124, 62, 0.52)', stroke: '#ffc08a', strokeWidth: 0.6 }]
+              : studioId === 'neuro-leukodystrophy'
+                ? [{ kind: 'ellipse', cx: 64, cy: 40, rx: 7.5, ry: 11.5, fill: 'rgba(232, 146, 72, 0.34)', stroke: '#ffca8a', strokeWidth: 0.55, dash: '1.4 0.9' }]
+                : [];
+
     return {
       src: PLATES.deepBrain,
       title: 'Deep Brain Dissection — Hippocampus, Ventricles & Brainstem',
       defaultMode: 'plate',
+      hide3DToggle: true,
+      overlays: deepOverlays.length > 0 ? deepOverlays : undefined,
       hotspots: [
         {
           id: 'hipp',

@@ -16,9 +16,11 @@ export function AtlasPlateStage({
   onExpandPlate,
 }: AtlasPlateStageProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [showPathology, setShowPathology] = useState(true);
   const hotspots = plate.hotspots;
   const safeIdx = hotspots.length > 0 ? Math.min(selectedIdx, hotspots.length - 1) : 0;
   const active = hotspots[safeIdx] ?? null;
+  const hasVisualOverlay = Boolean((plate.overlays && plate.overlays.length > 0) || plate.vectorArrow);
 
   const goPrev = () => {
     if (hotspots.length === 0) return;
@@ -30,8 +32,36 @@ export function AtlasPlateStage({
     setSelectedIdx((i) => (i + 1) % hotspots.length);
   };
 
+  const renderCompareSwitch = (variantClass: string) => (
+    <div
+      className={`v2-atlas-compare-switch ${variantClass}`}
+      role="group"
+      aria-label="Toggle pathology overlay"
+    >
+      <button
+        type="button"
+        aria-pressed={showPathology}
+        className={showPathology ? 'is-active is-pathology' : ''}
+        onClick={() => setShowPathology(true)}
+      >
+        Pathology
+      </button>
+      <button
+        type="button"
+        aria-pressed={!showPathology}
+        className={!showPathology ? 'is-active' : ''}
+        onClick={() => setShowPathology(false)}
+      >
+        Normal
+      </button>
+    </div>
+  );
+
   return (
-    <div className="v2-atlas-stage">
+    <div className={`v2-atlas-stage ${plate.hide3DToggle && !hasVisualOverlay ? 'is-no-top-switch' : ''}`}>
+      {/* Quiet Top-Center Pathology | Normal Blink Switch on Pure Atlas Brain Studios */}
+      {!masked && hasVisualOverlay && plate.hide3DToggle && renderCompareSwitch('is-top-center')}
+
       <div className="v2-atlas-canvas-wrap">
         <div className="v2-atlas-frame">
           <img
@@ -41,10 +71,10 @@ export function AtlasPlateStage({
             draggable={false}
           />
 
-          {/* Optional subtle SVG vector cue (e.g., PPS displacement arrow or territory highlight) */}
-          {!masked && plate.vectorArrow && (
+          {/* Calibrated Anatomical Pathology SVG Overlays + Harnsberger Displacement Vectors */}
+          {!masked && hasVisualOverlay && (
             <svg
-              className="v2-atlas-svg"
+              className={`v2-atlas-svg ${showPathology ? 'is-visible' : 'is-hidden'}`}
               viewBox="0 0 100 100"
               preserveAspectRatio="none"
               aria-hidden="true"
@@ -61,18 +91,74 @@ export function AtlasPlateStage({
                   <path d="M 0 0.5 L 5.5 3 L 0 5.5 Z" fill="#f2c45a" />
                 </marker>
               </defs>
-              <line
-                x1={plate.vectorArrow.x1}
-                y1={plate.vectorArrow.y1}
-                x2={plate.vectorArrow.x2}
-                y2={plate.vectorArrow.y2}
-                stroke="#f2c45a"
-                strokeWidth="0.7"
-                strokeDasharray="1.8 1.1"
-                markerEnd="url(#v2-atlas-arrowhead)"
-              />
+
+              {plate.overlays?.map((ov, i) => {
+                if (ov.kind === 'path') {
+                  return (
+                    <path
+                      key={`ov-p-${i}`}
+                      d={ov.d}
+                      fill={ov.fill ?? 'none'}
+                      stroke={ov.stroke ?? 'none'}
+                      strokeWidth={ov.strokeWidth ?? 0.45}
+                      strokeDasharray={ov.dash}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      opacity={ov.opacity ?? 1}
+                    />
+                  );
+                }
+                if (ov.kind === 'ellipse') {
+                  return (
+                    <ellipse
+                      key={`ov-e-${i}`}
+                      cx={ov.cx}
+                      cy={ov.cy}
+                      rx={ov.rx}
+                      ry={ov.ry}
+                      transform={ov.rot ? `rotate(${ov.rot} ${ov.cx} ${ov.cy})` : undefined}
+                      fill={ov.fill ?? 'none'}
+                      stroke={ov.stroke ?? 'none'}
+                      strokeWidth={ov.strokeWidth ?? 0.4}
+                      strokeDasharray={ov.dash}
+                      opacity={ov.opacity ?? 1}
+                    />
+                  );
+                }
+                return (
+                  <line
+                    key={`ov-l-${i}`}
+                    x1={ov.x1}
+                    y1={ov.y1}
+                    x2={ov.x2}
+                    y2={ov.y2}
+                    stroke={ov.stroke}
+                    strokeWidth={ov.strokeWidth ?? 0.45}
+                    strokeDasharray={ov.dash}
+                    strokeLinecap="round"
+                    opacity={ov.opacity ?? 1}
+                  />
+                );
+              })}
+
+              {plate.vectorArrow && (
+                <line
+                  x1={plate.vectorArrow.x1}
+                  y1={plate.vectorArrow.y1}
+                  x2={plate.vectorArrow.x2}
+                  y2={plate.vectorArrow.y2}
+                  stroke="#f2c45a"
+                  strokeWidth="0.7"
+                  strokeDasharray="1.8 1.1"
+                  strokeLinecap="round"
+                  markerEnd="url(#v2-atlas-arrowhead)"
+                />
+              )}
             </svg>
           )}
+
+          {/* Compact Corner Pathology | Normal Blink Switch when outer 3D toggle occupies top-center */}
+          {!masked && hasVisualOverlay && !plate.hide3DToggle && renderCompareSwitch('is-frame-corner')}
 
           {/* Crisp Interactive Numbered Hotspot Pins */}
           {!masked &&
@@ -114,7 +200,9 @@ export function AtlasPlateStage({
         <div className="v2-atlas-card is-masked">
           <span className="v2-atlas-card-kicker">UNKNOWN CASE · BLIND INSPECTION</span>
           <p className="v2-atlas-card-summary">
-            Inspect the anatomical plate above or switch to 3D Spin to answer in the quiz panel.
+            {plate.hide3DToggle
+              ? 'Inspect the anatomical plate above and answer in the quiz panel.'
+              : 'Inspect the anatomical plate above or switch to 3D Spin to answer in the quiz panel.'}
           </p>
         </div>
       ) : active ? (
@@ -152,15 +240,17 @@ export function AtlasPlateStage({
               >
                 <ChevronRight size={15} />
               </button>
-              <button
-                type="button"
-                className="v2-atlas-3d-cta"
-                onClick={onSwitchTo3D}
-                title="Switch to interactive 3D model"
-              >
-                <Box size={13} />
-                <span>3D Spin</span>
-              </button>
+              {!plate.hide3DToggle && (
+                <button
+                  type="button"
+                  className="v2-atlas-3d-cta"
+                  onClick={onSwitchTo3D}
+                  title="Switch to interactive 3D model"
+                >
+                  <Box size={13} />
+                  <span>3D Spin</span>
+                </button>
+              )}
             </div>
           </div>
 
