@@ -1938,3 +1938,370 @@
   padding: 4px 13px 14px;
   border-top: 1px solid var(--v2-line);
 }
+
+
+/* ============================================================================
+ * Ultra-Clean Illustrated Netter-Style Darkroom Atlas Plate Stage
+ * ============================================================================ */
+.v2-stage-mode-switch {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--v2-line-strong);
+  background: rgba(8, 11, 18, 0.86);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+.v2-stage-mode-switch button {
+  height: 28px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--v2-ink-2);
+  font-family: var(--v2-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: color 0.16s ease, background 0.16s ease;
+}
+
+.v2-stage-mode-switch button:hover {
+  color: var(--v2-ink-1);
+}
+
+.v2-stage-mode-switch button.is-active {
+  background: var(--v2-gold-soft);
+  color: var(--v2-gold-bright);
+  box-shadow: inset 0 0 0 1px var(--v2-gold-line);
+}
+
+.v2-atlas-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 58px 24px 18px;
+  background: radial-gradient(ellipse at 50% 42%, #111622 0%, #080a0f 72%);
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.v2-atlas-canvas-wrap {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 0 12px;
+}
+
+.v2-atlas-frame {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  max-height: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  background: #0a0c10;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.58);
+}
+
+.v2-atlas-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  user-select: none;
+}
+
+.v2-atlas-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.v2-atlas-pin {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 6;
+  transition: transform 0.16s ease;
+}
+
+.v2-atlas-pin:hover,
+.v2-atlas-pin.is-active {
+  transform: translate(-50%, -50%) scale(1.18);
+  z-index: 10;
+}
+
+.v2-atlas-pin-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(226, 194, 120, 0.52);
+  opacity: 0.65;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.v2-atlas-pin.is-pathology .v2-atlas-pin-ring {
+  border-color: rgba(239, 75, 87, 0.68);
+}
+
+.v2-atlas-pin.is-active .v2-atlas-pin-ring {
+  opacity: 1;
+  transform: scale(1.15);
+  box-shadow: 0 0 14px rgba(226, 194, 120, 0.42);
+}
+
+.v2-atlas-pin.is-pathology.is-active .v2-atlas-pin-ring {
+  box-shadow: 0 0 16px rgba(239, 75, 87, 0.58);
+}
+
+.v2-atlas-pin-num {
+  position: relative;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--v2-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(12, 16, 24, 0.92);
+  color: var(--v2-gold-bright);
+  border: 1.5px solid var(--v2-gold);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.v2-atlas-pin.is-pathology .v2-atlas-pin-num {
+  color: #fff;
+  background: rgba(212, 46, 62, 0.94);
+  border-color: #ff7a84;
+}
+
+.v2-atlas-pin.is-active:not(.is-pathology) .v2-atlas-pin-num {
+  background: var(--v2-gold);
+  color: #0b0d12;
+}
+
+.v2-atlas-expand-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 8;
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+  border: 1px solid var(--v2-line-strong);
+  background: rgba(8, 10, 16, 0.78);
+  color: var(--v2-ink-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.v2-atlas-expand-btn:hover {
+  color: var(--v2-ink-1);
+  border-color: var(--v2-gold-line);
+}
+
+.v2-atlas-footer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+  flex-shrink: 0;
+}
+
+.v2-atlas-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--v2-line-strong);
+  border-left: 2.5px solid var(--v2-gold);
+  background: rgba(11, 14, 22, 0.88);
+  backdrop-filter: blur(12px);
+}
+
+.v2-atlas-card.is-pathology {
+  border-left-color: #ef4b57;
+}
+
+.v2-atlas-card.is-masked {
+  max-width: 780px;
+  margin: 0 auto;
+  width: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+
+.v2-atlas-card-kicker {
+  font-family: var(--v2-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--v2-gold);
+}
+
+.v2-atlas-card-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.v2-atlas-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 3px;
+}
+
+.v2-atlas-card-step {
+  font-family: var(--v2-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--v2-ink-3);
+}
+
+.v2-atlas-card-badge {
+  font-family: var(--v2-font-mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--v2-gold-bright);
+}
+
+.v2-atlas-card-badge.is-pathology {
+  color: #ff7a84;
+}
+
+.v2-atlas-card-title {
+  font-family: var(--v2-font-serif);
+  font-size: 18px;
+  font-weight: 500;
+  color: var(--v2-ink-1);
+  line-height: 1.25;
+  margin-bottom: 3px;
+}
+
+.v2-atlas-card-summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--v2-ink-2);
+}
+
+.v2-atlas-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.v2-atlas-3d-cta {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--v2-line-strong);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--v2-ink-1);
+  font-family: var(--v2-font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.v2-atlas-3d-cta:hover {
+  border-color: var(--v2-gold-line);
+  background: var(--v2-gold-soft);
+  color: var(--v2-gold-bright);
+}
+
+.v2-atlas-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.v2-atlas-pill {
+  height: 26px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--v2-line);
+  background: rgba(10, 13, 21, 0.72);
+  color: var(--v2-ink-2);
+  font-family: var(--v2-font-mono);
+  font-size: 10.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.v2-atlas-pill:hover {
+  color: var(--v2-ink-1);
+  border-color: var(--v2-line-strong);
+}
+
+.v2-atlas-pill.is-active {
+  border-color: var(--v2-gold-line);
+  background: var(--v2-gold-soft);
+  color: var(--v2-gold-bright);
+}
+
+.v2-atlas-pill.is-pathology.is-active {
+  border-color: rgba(239, 75, 87, 0.65);
+  background: rgba(239, 75, 87, 0.16);
+  color: #ff949c;
+}
+
+.v2-atlas-pill-num {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9.5px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+}

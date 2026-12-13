@@ -53,6 +53,8 @@ import {
 import { getRadiologistDepth } from '../data/studio3dClinicalDepth';
 import { OrientationGizmo3D, type OrientationGizmo3DProps } from './OrientationGizmo3D';
 import { Studio3DQuizPanel } from './Studio3DQuizPanel';
+import { AtlasPlateStage } from './AtlasPlateStage';
+import { getAtlasPlateForCase } from '../data/studioAtlasPlates';
 
 interface Studio3DWorkspaceProps {
   studioDef: Studio3DDefinition;
@@ -1267,45 +1269,67 @@ export function Studio3DWorkspace({
   const [activePlateIdx, setActivePlateIdx] = useState(0);
   const [lightboxPlate, setLightboxPlate] = useState<{ src: string; title: string } | null>(null);
 
+  const atlasPlate = getAtlasPlateForCase(studioDef.id, activeType.id);
+  const [stageMode, setStageMode] = useState<'plate' | '3d'>(() => atlasPlate?.defaultMode ?? '3d');
+  const isShowingPlate = Boolean(atlasPlate) && stageMode === 'plate' && compareIds.length === 0;
+
   const referencePlates: Array<{ label: string; title: string; src: string }> =
     studioDef.id === 'neuro-vascular'
       ? [
+          {
+            label: 'Clinical CT/MRI',
+            title: studioDef.realCaseTitle,
+            src: studioDef.realCaseImage,
+          },
           {
             label: 'Circle of Willis',
             title: '3D Circle of Willis Cerebral Angiography Reference Plate',
             src: '/cases/neuro/circle-of-willis-3d-plate.jpg',
           },
           {
-            label: 'Deep Structures',
+            label: 'Axial Brain',
+            title: 'Axial Basal Ganglia & Suture Anatomy Reference Plate',
+            src: '/cases/neuro/axial-brain-ganglia-plate.jpg',
+          },
+          {
+            label: 'Deep Brain',
             title: 'Internal Deep Brain Structures Dissection Reference Plate',
             src: '/cases/neuro/deep-brain-structures-plate.jpg',
           },
-          {
-            label: 'Clinical CT/MRI',
-            title: studioDef.realCaseTitle,
-            src: studioDef.realCaseImage,
-          },
         ]
-      : isGlassBrainStudio
+      : studioDef.id === 'headneck-spaces'
         ? [
             {
-              label: 'Deep Structures',
-              title: 'Internal Deep Brain Structures Dissection Reference Plate',
-              src: '/cases/neuro/deep-brain-structures-plate.jpg',
-            },
-            {
-              label: 'Clinical MRI',
+              label: 'Clinical CECT',
               title: studioDef.realCaseTitle,
               src: studioDef.realCaseImage,
+            },
+            {
+              label: 'Axial Neck Map',
+              title: 'Suprahyoid Deep Neck Spaces Harnsberger Axial Plate',
+              src: '/cases/head-neck/suprahyoid-spaces-plate.jpg',
             },
           ]
-        : [
-            {
-              label: 'Clinical Case',
-              title: studioDef.realCaseTitle,
-              src: studioDef.realCaseImage,
-            },
-          ];
+        : isGlassBrainStudio
+          ? [
+              {
+                label: 'Clinical MRI',
+                title: studioDef.realCaseTitle,
+                src: studioDef.realCaseImage,
+              },
+              {
+                label: 'Deep Structures',
+                title: 'Internal Deep Brain Structures Dissection Reference Plate',
+                src: '/cases/neuro/deep-brain-structures-plate.jpg',
+              },
+            ]
+          : [
+              {
+                label: 'Clinical Case',
+                title: studioDef.realCaseTitle,
+                src: studioDef.realCaseImage,
+              },
+            ];
   const currentRefPlate = referencePlates[activePlateIdx] ?? referencePlates[0];
 
   const [showSidePanel, setShowSidePanel] = useState(true);
@@ -1323,13 +1347,15 @@ export function Studio3DWorkspace({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
-  // Reset Board Unknown Case Quiz & reference plate selection whenever studio changes
+  // Reset Board Unknown Case Quiz, reference plate & stage mode whenever studio changes
   useEffect(() => {
     setQuizMode(false);
     setQuizRevealed(false);
     setActivePlateIdx(0);
     setLightboxPlate(null);
-  }, [studioDef.id]);
+    const nextPlate = getAtlasPlateForCase(studioDef.id, studioDef.types[0]?.id ?? 'Normal');
+    setStageMode(nextPlate?.defaultMode ?? '3d');
+  }, [studioDef.id, studioDef.types]);
 
   // Smart default anatomical focus + interior brain cut plane per lesion
   useEffect(() => {
@@ -1860,7 +1886,39 @@ export function Studio3DWorkspace({
           <div className="v2-s3d-main">
             {/* Clean Zero-Clutter 3D Stage */}
             <div className={`v2-s3d-stage ${compareIds.length > 0 ? 'is-compare' : ''}`}>
-        {compareIds.length > 0 ? (
+        {/* Clean 2-Way Stage Mode Toggle: Illustrated Atlas Plate vs Interactive 3D Spin */}
+        {atlasPlate && compareIds.length === 0 && (
+          <div className="v2-stage-mode-switch" role="tablist" aria-label="Stage view mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stageMode === 'plate'}
+              className={stageMode === 'plate' ? 'is-active' : ''}
+              onClick={() => setStageMode('plate')}
+            >
+              Atlas Plate
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={stageMode === '3d'}
+              className={stageMode === '3d' ? 'is-active' : ''}
+              onClick={() => setStageMode('3d')}
+            >
+              3D Spin
+            </button>
+          </div>
+        )}
+
+        {isShowingPlate && atlasPlate ? (
+          <AtlasPlateStage
+            key={`${studioDef.id}:${activeType.id}`}
+            plate={atlasPlate}
+            masked={isQuizMasked}
+            onSwitchTo3D={() => setStageMode('3d')}
+            onExpandPlate={(src, title) => setLightboxPlate({ src, title })}
+          />
+        ) : compareIds.length > 0 ? (
           compareIds.map((cid) => {
             const spec = studioDef.types.find((t) => t.id === cid) ?? activeType;
             return (
@@ -1931,8 +1989,8 @@ export function Studio3DWorkspace({
           />
         )}
 
-        {/* Interactive Caliper HUD (only visible when Caliper mode is active) */}
-        {caliperMode && (
+        {/* Interactive Caliper HUD (only visible in 3D when Caliper mode is active) */}
+        {!isShowingPlate && caliperMode && (
           <div className="v2-s3d-caliper-hud">
             <Ruler size={13} />
             {caliperMm !== null ? (
@@ -1969,7 +2027,8 @@ export function Studio3DWorkspace({
           </div>
         )}
 
-        {/* Quiet Bottom-Left Focus Switcher (Shoulder / Hip / Knee Meniscus / Wrist) + Hover/Peel HUD */}
+        {/* Quiet Bottom-Left Focus Switcher (3D Mode Only) */}
+        {!isShowingPlate && (
         <div className="v2-s3d-hud-bl">
           {focusOptions && (
             <div className="v2-s3d-focus-bar" role="group" aria-label="Anatomical focus">
@@ -2037,9 +2096,10 @@ export function Studio3DWorkspace({
             </div>
           )}
         </div>
+        )}
 
               {/* Video-Style Surgical Cut-Out Timeline Scrubber */}
-              {!sliceEnabled && (
+              {!isShowingPlate && !sliceEnabled && (
                 <div className="v2-s3d-timeline" aria-label="Surgical cut-out video timeline">
                   <button
                     type="button"
@@ -2066,7 +2126,7 @@ export function Studio3DWorkspace({
               )}
 
               {/* Multi-Plane Cutaway Cross-Section Bar */}
-        {sliceEnabled && (
+        {!isShowingPlate && sliceEnabled && (
           <div className="v2-s3d-slice-bar">
             <Scissors size={13} style={{ color: 'var(--v2-gold)' }} />
             <div className="v2-s3d-slice-axes" role="group" aria-label="Cutaway plane">
