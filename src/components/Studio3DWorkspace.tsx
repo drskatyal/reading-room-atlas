@@ -142,9 +142,40 @@ function getSliceNormal(axis: SliceAxis): THREE.Vector3 {
 
 function computeFocusedBounds(
   built: BuiltStudioScene | null,
-  focus: AnatomicalFocus
-): { center: THREE.Vector3; radius: number } {
+  focus: AnatomicalFocus,
+  brainViewMode?: BrainInteriorMode
+): { center: THREE.Vector3; radius: number; tight?: boolean } {
   if (!built) return { center: new THREE.Vector3(0, 0, 0), radius: 1.8 };
+  if (brainViewMode === 'willis') {
+    const box = new THREE.Box3();
+    let count = 0;
+    for (const p of built.parts) {
+      if (p.id === 'circle-of-willis' || (p.brainLayer === 'lesion' && p.id !== 'dural-venous-sinuses' && p.id !== 'cranial-sutures' && p.id !== 'midline-falx')) {
+        box.expandByObject(p.group);
+        count++;
+      }
+    }
+    if (count > 0 && !box.isEmpty()) {
+      const sphere = new THREE.Sphere();
+      box.getBoundingSphere(sphere);
+      return { center: sphere.center.clone(), radius: Math.max(sphere.radius, 0.72), tight: true };
+    }
+  }
+  if (brainViewMode === 'deep') {
+    const box = new THREE.Box3();
+    let count = 0;
+    for (const p of built.parts) {
+      if (p.brainLayer === 'deep-core' || p.brainLayer === 'lesion') {
+        box.expandByObject(p.group);
+        count++;
+      }
+    }
+    if (count > 0 && !box.isEmpty()) {
+      const sphere = new THREE.Sphere();
+      box.getBoundingSphere(sphere);
+      return { center: sphere.center.clone(), radius: Math.max(sphere.radius, 0.95), tight: true };
+    }
+  }
   if (focus === 'together') {
     return { center: built.center.clone(), radius: built.boundingRadius };
   }
@@ -167,13 +198,14 @@ function computeFocusedBounds(
 function computeFramedCamera(
   view: StudioCameraView,
   center: THREE.Vector3,
-  radius: number
+  radius: number,
+  tight = false
 ): { pos: THREE.Vector3; target: THREE.Vector3 } {
   const dir = new THREE.Vector3(...view.pos)
     .sub(new THREE.Vector3(...view.target))
     .normalize();
-  // Generous 3.35x radius framing preserves >= 45% calm negative space while keeping anatomy bold
-  const dist = Math.max(radius * 3.35, 3.8);
+  // Generous 3.35x radius framing preserves >= 45% calm negative space; tighter zoom for isolated Willis/Deep Core
+  const dist = tight ? Math.max(radius * 2.65, 2.35) : Math.max(radius * 3.35, 3.8);
   return {
     pos: center.clone().addScaledVector(dir, dist),
     target: center.clone(),
@@ -369,10 +401,10 @@ function Studio3DViewport({
   });
 
   useEffect(() => {
-    const { center, radius } = computeFocusedBounds(builtRef.current, anatomicalFocus);
-    const framed = computeFramedCamera(cameraView, center, radius);
+    const { center, radius, tight } = computeFocusedBounds(builtRef.current, anatomicalFocus, brainViewMode);
+    const framed = computeFramedCamera(cameraView, center, radius, tight);
     camTargetRef.current = { pos: framed.pos, target: framed.target, active: true };
-  }, [cameraView, cameraTrigger, anatomicalFocus]);
+  }, [cameraView, cameraTrigger, anatomicalFocus, brainViewMode]);
 
   // Persistent WebGL2 + N8AO Composer + Photographic Softbox IBL
   useEffect(() => {
@@ -872,8 +904,12 @@ function Studio3DViewport({
         builtRef.current = built;
         sceneRef.current.add(built.root);
 
-        const { center, radius } = computeFocusedBounds(built, stateRef.current.anatomicalFocus);
-        const framed = computeFramedCamera(stateRef.current.cameraView, center, radius);
+        const { center, radius, tight } = computeFocusedBounds(
+          built,
+          stateRef.current.anatomicalFocus,
+          stateRef.current.brainViewMode
+        );
+        const framed = computeFramedCamera(stateRef.current.cameraView, center, radius, tight);
         camTargetRef.current = { pos: framed.pos, target: framed.target, active: true };
         springRef.current.disp = stateRef.current.displaced ? (isInitialLoad ? 0.92 : 0.15) : 0;
         springRef.current.dispVel = 0;
@@ -1126,6 +1162,9 @@ function getDefaultBrainInterior(
   slicePos: number;
 } {
   if (studioId === 'neuro-vascular') {
+    if (typeId === 'Normal') {
+      return { mode: 'willis', camId: 'willis', sliceAxis: 'axial', slicePos: 0.14 };
+    }
     if (typeId === 'Epidural-Hematoma' || typeId === 'Subdural-Hematoma') {
       return { mode: 'full', camId: 'anterior34', sliceAxis: 'axial', slicePos: 0.14 };
     }
@@ -1140,9 +1179,9 @@ function getDefaultBrainInterior(
     }
     return { mode: 'glass', camId: 'anterior34', sliceAxis: 'axial', slicePos: 0.16 };
   }
-  // Midline brainstem & basal cistern pathologies -> Right Hemisphere opens cleanly aside!
+  // Midline brainstem & basal cistern pathologies -> Right Hemisphere peels cleanly aside!
   if (typeId === 'PSP' || typeId === 'MSA' || typeId === 'CNS-TB' || typeId === 'Normal') {
-    return { mode: 'open', camId: 'lat', sliceAxis: 'sagittal', slicePos: 0.02 };
+    return { mode: 'peel', camId: 'lat', sliceAxis: 'sagittal', slicePos: 0.02 };
   }
   // Hippocampal MTA, NPH Callosal Angle (DESH), FTD anterior temporal, ADLD descending CST -> Coronal Cut!
   if (typeId === 'Alzheimer' || typeId === 'NPH' || typeId === 'FTD' || typeId === 'ADLD') {
@@ -1225,6 +1264,49 @@ export function Studio3DWorkspace({
   const [caliperClearTrigger, setCaliperClearTrigger] = useState(0);
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showRealCase, setShowRealCase] = useState(false);
+  const [activePlateIdx, setActivePlateIdx] = useState(0);
+  const [lightboxPlate, setLightboxPlate] = useState<{ src: string; title: string } | null>(null);
+
+  const referencePlates: Array<{ label: string; title: string; src: string }> =
+    studioDef.id === 'neuro-vascular'
+      ? [
+          {
+            label: 'Circle of Willis',
+            title: '3D Circle of Willis Cerebral Angiography Reference Plate',
+            src: '/cases/neuro/circle-of-willis-3d-plate.jpg',
+          },
+          {
+            label: 'Deep Structures',
+            title: 'Internal Deep Brain Structures Dissection Reference Plate',
+            src: '/cases/neuro/deep-brain-structures-plate.jpg',
+          },
+          {
+            label: 'Clinical CT/MRI',
+            title: studioDef.realCaseTitle,
+            src: studioDef.realCaseImage,
+          },
+        ]
+      : isGlassBrainStudio
+        ? [
+            {
+              label: 'Deep Structures',
+              title: 'Internal Deep Brain Structures Dissection Reference Plate',
+              src: '/cases/neuro/deep-brain-structures-plate.jpg',
+            },
+            {
+              label: 'Clinical MRI',
+              title: studioDef.realCaseTitle,
+              src: studioDef.realCaseImage,
+            },
+          ]
+        : [
+            {
+              label: 'Clinical Case',
+              title: studioDef.realCaseTitle,
+              src: studioDef.realCaseImage,
+            },
+          ];
+  const currentRefPlate = referencePlates[activePlateIdx] ?? referencePlates[0];
 
   const [showSidePanel, setShowSidePanel] = useState(true);
   const [quizMode, setQuizMode] = useState(false);
@@ -1241,10 +1323,12 @@ export function Studio3DWorkspace({
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
 
-  // Reset Board Unknown Case Quiz state whenever studio changes
+  // Reset Board Unknown Case Quiz & reference plate selection whenever studio changes
   useEffect(() => {
     setQuizMode(false);
     setQuizRevealed(false);
+    setActivePlateIdx(0);
+    setLightboxPlate(null);
   }, [studioDef.id]);
 
   // Smart default anatomical focus + interior brain cut plane per lesion
@@ -1285,7 +1369,7 @@ export function Studio3DWorkspace({
       const isVasc = studioDef.id === 'neuro-vascular';
       if (nextMode === 'axial') {
         setSliceAxis('axial');
-        setSlicePos(isVasc ? 0.18 : 0.06);
+        setSlicePos(isVasc ? 0.05 : 0.06);
         setSliceEnabled(true);
         const idx = studioDef.cameras.findIndex((c) => c.id === (isVasc ? 'axial' : 'above'));
         if (idx >= 0) setCameraIdx(idx);
@@ -1295,13 +1379,21 @@ export function Studio3DWorkspace({
         setSliceEnabled(true);
         const idx = studioDef.cameras.findIndex((c) => c.id === (isVasc ? 'anterior34' : 'ap'));
         if (idx >= 0) setCameraIdx(idx);
+      } else if (nextMode === 'willis') {
+        setSliceEnabled(false);
+        const idx = studioDef.cameras.findIndex((c) => c.id === 'willis');
+        if (idx >= 0) setCameraIdx(idx);
+      } else if (nextMode === 'peel' || nextMode === 'open') {
+        setSliceEnabled(false);
+        const idx = studioDef.cameras.findIndex((c) => c.id === (isVasc ? 'anterior34' : 'lat'));
+        if (idx >= 0) setCameraIdx(idx);
+      } else if (nextMode === 'deep') {
+        setSliceEnabled(false);
+        const idx = studioDef.cameras.findIndex((c) => c.id === (isVasc ? 'anterior34' : 'ap'));
+        if (idx >= 0) setCameraIdx(idx);
       } else if (nextMode === 'full') {
         setSliceEnabled(false);
         const idx = studioDef.cameras.findIndex((c) => c.id === 'anterior34');
-        if (idx >= 0) setCameraIdx(idx);
-      } else if (nextMode === 'open') {
-        setSliceEnabled(false);
-        const idx = studioDef.cameras.findIndex((c) => c.id === 'lat');
         if (idx >= 0) setCameraIdx(idx);
       } else {
         setSliceEnabled(false);
@@ -1892,26 +1984,34 @@ export function Studio3DWorkspace({
             </div>
           )}
           {isGlassBrainStudio && (
-            <div className="v2-s3d-focus-bar" role="group" aria-label="Brain interior view">
+            <div className="v2-s3d-focus-bar" role="group" aria-label="Brain peel and interior view">
               {(
                 studioDef.id === 'neuro-vascular'
                   ? ([
-                      { id: 'axial', label: 'Axial Cut' },
-                      { id: 'coronal', label: 'Coronal Cut' },
-                      { id: 'full', label: 'Full Brain' },
-                      { id: 'glass', label: 'Glass' },
+                      { id: 'full', label: 'Full', title: 'Full intact gyrated cortex' },
+                      { id: 'peel', label: 'Peel R', title: 'Peel right outer cortex to expose deep nuclei' },
+                      { id: 'deep', label: 'Deep Core', title: 'Peel both hemispheres to basal ganglia, ventricles & brainstem' },
+                      { id: 'axial', label: 'Axial Cut', title: 'Interactive axial CT/DWI surgical slice' },
+                      { id: 'willis', label: 'Circle of Willis', title: 'Isolated 3D CTA/MRA Circle of Willis view' },
+                      { id: 'glass', label: 'Glass', title: 'Translucent glass cortex with vascular territory tint' },
                     ] as const)
                   : ([
-                      { id: 'axial', label: 'Axial Cut' },
-                      { id: 'coronal', label: 'Coronal Cut' },
-                      { id: 'open', label: 'Open Brain' },
-                      { id: 'glass', label: 'Glass' },
+                      { id: 'axial', label: 'Axial Cut', title: 'Axial surgical cut plane' },
+                      { id: 'coronal', label: 'Coronal Cut', title: 'Coronal surgical cut plane' },
+                      { id: 'peel', label: 'Peel R', title: 'Peel right hemisphere cortex' },
+                      { id: 'deep', label: 'Deep Core', title: 'Peel both hemispheres to internal structures' },
+                      { id: 'glass', label: 'Glass', title: 'Translucent glass brain' },
                     ] as const)
               ).map((opt) => (
                 <button
                   key={opt.id}
                   type="button"
-                  className={brainViewMode === opt.id ? 'is-active' : ''}
+                  title={opt.title}
+                  className={
+                    brainViewMode === opt.id || (opt.id === 'peel' && brainViewMode === 'open')
+                      ? 'is-active'
+                      : ''
+                  }
                   onClick={() => handleSelectBrainInterior(opt.id)}
                 >
                   {opt.label}
@@ -2140,6 +2240,39 @@ export function Studio3DWorkspace({
                     </div>
 
                     <p className="v2-s3d-panel-def">{activeType.definition}</p>
+
+                    {currentRefPlate && (
+                      <div className="v2-s3d-plate-card">
+                        <div className="v2-s3d-plate-head">
+                          <span className="s3d-micro-head">ANATOMICAL &amp; IMAGING PLATE</span>
+                          {referencePlates.length > 1 && (
+                            <div className="v2-s3d-plate-tabs" role="tablist" aria-label="Reference plates">
+                              {referencePlates.map((pl, idx) => (
+                                <button
+                                  key={pl.label}
+                                  type="button"
+                                  className={idx === activePlateIdx ? 'is-active' : ''}
+                                  onClick={() => setActivePlateIdx(idx)}
+                                >
+                                  {pl.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          className="v2-s3d-plate-frame"
+                          onClick={() => setLightboxPlate(currentRefPlate)}
+                          title="Click to inspect high-resolution plate"
+                        >
+                          <img src={currentRefPlate.src} alt={currentRefPlate.title} loading="lazy" />
+                          <span className="v2-s3d-plate-expand">
+                            <Expand size={12} /> Expand
+                          </span>
+                        </button>
+                      </div>
+                    )}
 
                     {radDepth && radDepth.sequences.length > 0 && (
                       <div className="v2-s3d-panel-block">
@@ -2429,6 +2562,31 @@ export function Studio3DWorkspace({
           </Drawer.Content>
         </Drawer.Portal>
       </Drawer.Root>
+
+      {lightboxPlate && (
+        <div
+          className="v2-s3d-plate-lightbox"
+          role="dialog"
+          aria-modal="true"
+          aria-label={lightboxPlate.title}
+          onClick={() => setLightboxPlate(null)}
+        >
+          <div className="v2-s3d-plate-lightbox-inner" onClick={(e) => e.stopPropagation()}>
+            <div className="v2-s3d-plate-lightbox-head">
+              <span>{lightboxPlate.title}</span>
+              <button
+                type="button"
+                className="v2-icon-btn"
+                onClick={() => setLightboxPlate(null)}
+                aria-label="Close reference plate"
+              >
+                <X size={15} />
+              </button>
+            </div>
+            <img src={lightboxPlate.src} alt={lightboxPlate.title} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

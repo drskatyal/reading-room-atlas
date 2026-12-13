@@ -32,7 +32,7 @@ import {
   shadeBonePathologyZone,
 } from './shoulderAnatomySculptor';
 import { buildSpinePartSpecs } from './spineAnatomySculptor';
-import { buildStrokePartSpecs, STROKE_MM_PER_UNIT } from './strokeAnatomySculptor';
+import { buildDeepBrainNucleiSpecs, buildStrokePartSpecs, STROKE_MM_PER_UNIT } from './strokeAnatomySculptor';
 import { createDarkroomContactShadow, ensureGeometryBvh } from './studioRenderer';
 import { buildWristPartSpecs } from './wristAnatomySculptor';
 import {
@@ -63,7 +63,7 @@ export type StudioKind =
 
 export type AnatomicalGroup = 'glenoid' | 'humerus' | 'primary' | 'secondary';
 export type AnatomicalFocus = 'together' | AnatomicalGroup;
-export type BrainInteriorMode = 'open' | 'full' | 'axial' | 'coronal' | 'glass';
+export type BrainInteriorMode = 'open' | 'full' | 'peel' | 'deep' | 'willis' | 'axial' | 'coronal' | 'glass';
 
 export interface Studio3DPart {
   id: string;
@@ -1466,6 +1466,23 @@ async function buildRealBrainScene(studio: StudioKind, typeId: string): Promise<
     root.add(part.group);
   }
 
+  // Add sculpted deep internal brain nuclei (Caudate, Lentiform Putamen/GP, Corpus Callosum)
+  // so peeling the outer cortex in ANY real-brain studio reveals complete, unmistakable deep anatomy!
+  const deepNuclei = buildDeepBrainNucleiSpecs(typeId);
+  for (const dn of deepNuclei) {
+    const isHivBg = studio === 'neuro-hiv-cns' && (typeId === 'Toxoplasmosis' || typeId === 'Cryptococcus');
+    const part = makePart(dn.id, dn.label, dn.corticalGeo, null, {
+      colorHex: dn.colorHex,
+      defaultColorHex: dn.defaultColorHex ?? dn.colorHex,
+      opacity: isHivBg && dn.id.includes('lentiform') ? 0.22 : dn.opacity,
+      explodePos: [0, 0.14, 0],
+      brainLayer: 'deep-core',
+      anatomicalGroup: dn.anatomicalGroup,
+    });
+    parts.push(part);
+    root.add(part.group);
+  }
+
   // Add true sculpted 3D focal interior neuropathology meshes anchored to real GLB landmarks!
   if (studio === 'neuro-vascular') {
     const strokeSpecs = buildStrokePartSpecs(typeId);
@@ -1617,11 +1634,27 @@ export function applyStudioMaterialState(
     const isPeeled = opts.peeledIds?.has(part.id) ?? false;
     const hiddenByFocus =
       focus !== 'together' && part.anatomicalGroup !== undefined && part.anatomicalGroup !== focus;
+    const isWillisAnchor =
+      part.id === 'pons' || part.id === 'pons2' || part.id === 'midbrain' || part.id === 'midbrain2' || part.id === 'pituitary-gland';
+    const isWillisExcludedOverlay =
+      part.id === 'cranial-sutures' || part.id === 'midline-falx' || part.id === 'dural-venous-sinuses';
+    const hasCvstClot = parts.some((p) => p.id === 'sss-thrombus-cast');
     if (hiddenByFocus) {
       part.group.visible = false;
-    } else if (brainMode === 'open' && part.brainLayer === 'right-shell') {
-      // True mid-sagittal hemisection: remove right hemisphere cleanly so midline brainstem,
-      // corpus callosum, ventricles, hippocampi & basal cisterns are 100% unobstructed!
+    } else if ((brainMode === 'open' || brainMode === 'peel') && part.brainLayer === 'right-shell') {
+      // Peel right hemisphere outer gyri cleanly so insula, caudate, lentiform, ventricles & Circle of Willis are unobstructed!
+      part.group.visible = false;
+    } else if (brainMode === 'deep' && (part.brainLayer === 'right-shell' || part.brainLayer === 'left-shell')) {
+      // Deep Core peel: remove BOTH outer cortical hemispheres leaving only deep internal nuclei, ventricles, brainstem & pathology!
+      part.group.visible = false;
+    } else if (
+      brainMode === 'willis' &&
+      (part.brainLayer === 'right-shell' ||
+        part.brainLayer === 'left-shell' ||
+        (part.brainLayer === 'deep-core' && !isWillisAnchor) ||
+        (isWillisExcludedOverlay && !(hasCvstClot && part.id === 'dural-venous-sinuses')))
+    ) {
+      // Dedicated Circle of Willis 3D angiography view: pure unobstructed arterial tree over whisper-faint brainstem/pituitary anchor!
       part.group.visible = false;
     } else if (part.isNeighbor) {
       part.group.visible = opts.showNeighbors && !isPeeled;
@@ -1631,12 +1664,15 @@ export function applyStudioMaterialState(
 
     const isHovered = opts.hoveredId === part.id && !isPeeled;
     const isBrainShell = part.brainLayer === 'right-shell' || part.brainLayer === 'left-shell';
+    const isWillisGhost = brainMode === 'willis' && isWillisAnchor;
     const wantGlass =
       part.isGlassCortex ||
       part.baseOpacity !== undefined ||
+      isWillisGhost ||
       (isBrainShell && brainMode === 'glass');
-    const targetGlassOpacity =
-      isBrainShell && brainMode === 'glass'
+    const targetGlassOpacity = isWillisGhost
+      ? 0.13
+      : isBrainShell && brainMode === 'glass'
         ? (part.baseOpacity ?? 0.095)
         : (part.baseOpacity ?? 0.22);
 

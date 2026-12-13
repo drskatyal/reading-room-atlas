@@ -411,28 +411,47 @@ function getCircleOfWillisBase(opts: {
   excludeRightDistalMca?: boolean;
   narrowRightIca?: boolean;
 }): THREE.BufferGeometry {
-  const key = `cow-v2-${Number(Boolean(opts.excludeRightM1))}-${Number(Boolean(opts.excludeRightDistalMca))}-${Number(Boolean(opts.narrowRightIca))}`;
+  const key = `cow-v3-${Number(Boolean(opts.excludeRightM1))}-${Number(Boolean(opts.excludeRightDistalMca))}-${Number(Boolean(opts.narrowRightIca))}`;
   return cached(key, () => {
     const rIcaR = opts.narrowRightIca ? 0.015 : 0.032;
     const branches: VesselBranch[] = [
-      // Bilateral Vertebral Arteries ascending anterior to medulla into Basilar Artery hugging anterior Pons (z = +0.25)
+      // Bilateral V4 Vertebral Arteries ascending anterior to medulla into Basilar Artery
       {
         points: [
-          [-0.12, -0.82, -0.02],
-          [-0.08, -0.68, 0.14],
+          [-0.14, -0.84, -0.04],
+          [-0.09, -0.69, 0.14],
           [0.0, -0.58, 0.24],
         ],
-        rStart: 0.024,
-        rEnd: 0.024,
+        rStart: 0.025,
+        rEnd: 0.025,
       },
       {
         points: [
-          [0.12, -0.82, -0.02],
-          [0.08, -0.68, 0.14],
+          [0.14, -0.84, -0.04],
+          [0.09, -0.69, 0.14],
           [0.0, -0.58, 0.24],
         ],
-        rStart: 0.024,
-        rEnd: 0.024,
+        rStart: 0.025,
+        rEnd: 0.025,
+      },
+      // Bilateral PICA (Posterior Inferior Cerebellar Artery) looping around medulla to inferior cerebellum
+      {
+        points: [
+          [-0.10, -0.72, 0.09],
+          [-0.22, -0.74, -0.08],
+          [-0.30, -0.68, -0.34],
+        ],
+        rStart: 0.012,
+        rEnd: 0.008,
+      },
+      {
+        points: [
+          [0.10, -0.72, 0.09],
+          [0.22, -0.74, -0.08],
+          [0.30, -0.68, -0.34],
+        ],
+        rStart: 0.012,
+        rEnd: 0.008,
       },
       // Basilar Artery along anterior midline sulcus of Pons up to interpeduncular cistern
       {
@@ -441,8 +460,48 @@ function getCircleOfWillisBase(opts: {
           [0.0, -0.38, 0.27],
           [0.0, -0.20, 0.24],
         ],
-        rStart: 0.031,
-        rEnd: 0.028,
+        rStart: 0.032,
+        rEnd: 0.029,
+      },
+      // Bilateral AICA (Anterior Inferior Cerebellar Artery) from lower basilar
+      {
+        points: [
+          [0.0, -0.49, 0.25],
+          [-0.18, -0.50, 0.16],
+          [-0.34, -0.48, -0.04],
+        ],
+        rStart: 0.011,
+        rEnd: 0.007,
+      },
+      {
+        points: [
+          [0.0, -0.49, 0.25],
+          [0.18, -0.50, 0.16],
+          [0.34, -0.48, -0.04],
+        ],
+        rStart: 0.011,
+        rEnd: 0.007,
+      },
+      // Bilateral SCA (Superior Cerebellar Artery) immediately below P1 hugging midbrain-pons junction
+      {
+        points: [
+          [0.0, -0.24, 0.25],
+          [-0.16, -0.26, 0.16],
+          [-0.28, -0.30, -0.10],
+          [-0.30, -0.36, -0.40],
+        ],
+        rStart: 0.014,
+        rEnd: 0.009,
+      },
+      {
+        points: [
+          [0.0, -0.24, 0.25],
+          [0.16, -0.26, 0.16],
+          [0.28, -0.30, -0.10],
+          [0.30, -0.36, -0.40],
+        ],
+        rStart: 0.014,
+        rEnd: 0.009,
       },
       // Right & Left PCA (P1 -> P2 wrapping around Midbrain toward Occipital lobes)
       {
@@ -454,7 +513,7 @@ function getCircleOfWillisBase(opts: {
           [-0.20, -0.10, -0.68],
         ],
         rStart: 0.023,
-        rEnd: 0.015,
+        rEnd: 0.014,
       },
       {
         points: [
@@ -465,29 +524,48 @@ function getCircleOfWillisBase(opts: {
           [0.20, -0.10, -0.68],
         ],
         rStart: 0.023,
-        rEnd: 0.015,
+        rEnd: 0.014,
       },
-      // Right Supraclinoid ICA (hugging right lateral margin of pituitary-gland [0, -0.27, 0.38])
+      // Right Carotid Siphon & Supraclinoid ICA (authentic S-curve hugging pituitary [0, -0.27, 0.38])
       {
         points: [
-          [-0.22, -0.62, 0.28],
-          [-0.20, -0.40, 0.37],
-          [-0.19, -0.22, 0.41],
+          [-0.23, -0.68, 0.20],
+          [-0.22, -0.48, 0.34],
+          [-0.20, -0.32, 0.48],
+          [-0.19, -0.20, 0.44],
           [-0.19, -0.08, 0.38],
         ],
         rStart: rIcaR,
         rEnd: 0.030,
       },
-      // Left Supraclinoid ICA
+      // Left Carotid Siphon & Supraclinoid ICA
       {
         points: [
-          [0.22, -0.62, 0.28],
-          [0.20, -0.40, 0.37],
-          [0.19, -0.22, 0.41],
+          [0.23, -0.68, 0.20],
+          [0.22, -0.48, 0.34],
+          [0.20, -0.32, 0.48],
+          [0.19, -0.20, 0.44],
           [0.19, -0.08, 0.38],
         ],
         rStart: 0.032,
         rEnd: 0.030,
+      },
+      // Bilateral Ophthalmic Arteries projecting anteriorly off the carotid siphon knee
+      {
+        points: [
+          [-0.20, -0.28, 0.47],
+          [-0.22, -0.26, 0.64],
+        ],
+        rStart: 0.011,
+        rEnd: 0.008,
+      },
+      {
+        points: [
+          [0.20, -0.28, 0.47],
+          [0.22, -0.26, 0.64],
+        ],
+        rStart: 0.011,
+        rEnd: 0.008,
       },
       // Bilateral PComm bridges (ICA -> P1)
       {
@@ -496,8 +574,8 @@ function getCircleOfWillisBase(opts: {
           [-0.17, -0.16, 0.28],
           [-0.14, -0.18, 0.19],
         ],
-        rStart: 0.014,
-        rEnd: 0.014,
+        rStart: 0.015,
+        rEnd: 0.015,
       },
       {
         points: [
@@ -505,10 +583,10 @@ function getCircleOfWillisBase(opts: {
           [0.17, -0.16, 0.28],
           [0.14, -0.18, 0.19],
         ],
-        rStart: 0.014,
-        rEnd: 0.014,
+        rStart: 0.015,
+        rEnd: 0.015,
       },
-      // Bilateral A1 ACAs arching anteromedially to AComm ([0, -0.02, 0.56]) + A2 Pericallosal sweeps
+      // Bilateral A1 ACAs -> AComm ([0, -0.02, 0.56]) -> A2 Pericallosal & Callosomarginal arches
       {
         points: [
           [-0.19, -0.08, 0.38],
@@ -535,6 +613,25 @@ function getCircleOfWillisBase(opts: {
         rStart: 0.022,
         rEnd: 0.014,
       },
+      // Bilateral Callosomarginal branches off A2
+      {
+        points: [
+          [-0.03, 0.34, 0.58],
+          [-0.05, 0.62, 0.46],
+          [-0.06, 0.78, 0.16],
+        ],
+        rStart: 0.013,
+        rEnd: 0.009,
+      },
+      {
+        points: [
+          [0.03, 0.34, 0.58],
+          [0.05, 0.62, 0.46],
+          [0.06, 0.78, 0.16],
+        ],
+        rStart: 0.013,
+        rEnd: 0.009,
+      },
       // Anterior Communicating Artery (AComm)
       {
         points: [
@@ -542,10 +639,10 @@ function getCircleOfWillisBase(opts: {
           [0.0, -0.02, 0.565],
           [0.035, -0.02, 0.56],
         ],
-        rStart: 0.016,
-        rEnd: 0.016,
+        rStart: 0.017,
+        rEnd: 0.017,
       },
-      // Left M1 MCA trunk -> Left Insular M2/M3 fan (always patent control reference!)
+      // Left M1 MCA trunk + Lateral Lenticulostriate Perforators + M2/M3 Insular fan (patent control)
       {
         points: [
           [0.19, -0.08, 0.38],
@@ -554,6 +651,24 @@ function getCircleOfWillisBase(opts: {
         ],
         rStart: 0.028,
         rEnd: 0.024,
+      },
+      {
+        points: [
+          [0.34, -0.05, 0.34],
+          [0.37, 0.06, 0.28],
+          [0.39, 0.18, 0.22],
+        ],
+        rStart: 0.008,
+        rEnd: 0.006,
+      },
+      {
+        points: [
+          [0.42, -0.02, 0.32],
+          [0.43, 0.08, 0.25],
+          [0.44, 0.19, 0.18],
+        ],
+        rStart: 0.008,
+        rEnd: 0.006,
       },
       {
         points: [
@@ -585,15 +700,35 @@ function getCircleOfWillisBase(opts: {
     ];
 
     if (!opts.excludeRightM1) {
-      branches.push({
-        points: [
-          [-0.19, -0.08, 0.38],
-          [-0.36, -0.05, 0.34],
-          [-0.52, 0.02, 0.29],
-        ],
-        rStart: 0.028,
-        rEnd: 0.024,
-      });
+      branches.push(
+        {
+          points: [
+            [-0.19, -0.08, 0.38],
+            [-0.36, -0.05, 0.34],
+            [-0.52, 0.02, 0.29],
+          ],
+          rStart: 0.028,
+          rEnd: 0.024,
+        },
+        {
+          points: [
+            [-0.34, -0.05, 0.34],
+            [-0.37, 0.06, 0.28],
+            [-0.39, 0.18, 0.22],
+          ],
+          rStart: 0.008,
+          rEnd: 0.006,
+        },
+        {
+          points: [
+            [-0.42, -0.02, 0.32],
+            [-0.43, 0.08, 0.25],
+            [-0.44, 0.19, 0.18],
+          ],
+          rStart: 0.008,
+          rEnd: 0.006,
+        }
+      );
     }
 
     if (!opts.excludeRightDistalMca) {
@@ -1005,13 +1140,27 @@ function getIcaStenosisCollarGeo(): THREE.BufferGeometry {
 }
 
 function getAcommAneurysmDomeGeo(): THREE.BufferGeometry {
-  return cached('acomm-dome-v2', () => {
-    const sdf: SdfFn = (x, y, z) => {
-      const neck = sdTaperedCapsule(x, y, z, 0, -0.02, 0.565, 0.0, 0.06, 0.66, 0.032, 0.056);
-      const dome = sdEllipsoid(x, y, z, 0.0, 0.10, 0.72, 0.115, 0.110, 0.120);
-      return smin(neck, dome, 0.04);
-    };
-    return extractSmoothSdfMesh(sdf, -0.22, 0.22, -0.14, 0.32, 0.44, 0.96, 26, 26, 28);
+  return cached('acomm-dome-v3', () => {
+    const neck = buildVesselTree([
+      {
+        points: [
+          [0, -0.02, 0.565],
+          [0, 0.04, 0.64],
+          [0, 0.09, 0.70],
+        ],
+        rStart: 0.030,
+        rEnd: 0.052,
+        tubularSegs: 16,
+        radialSegs: 16,
+      },
+    ]);
+    const dome = new THREE.SphereGeometry(1, 32, 24);
+    dome.scale(0.112, 0.108, 0.118);
+    dome.translate(0.0, 0.10, 0.72);
+    const merged = mergeNonIndexedGeos([neck, dome]);
+    neck.dispose();
+    dome.dispose();
+    return merged;
   });
 }
 
@@ -1121,6 +1270,136 @@ function getEmptyDeltaRimGeo(): THREE.BufferGeometry {
     ];
     return buildVesselTree([{ points: tri, rStart: 0.016, rEnd: 0.016, tubularSegs: 16, radialSegs: 10 }]);
   });
+}
+
+/* ----------------------------------------------------------------------------
+ * Sculpted Deep Brain Internal Structures (Caudate Nucleus, Lentiform Nucleus,
+ * Corpus Callosum Arch) — Unveiled Cleanly in Peel Cortex & Deep Core Modes!
+ * ---------------------------------------------------------------------------- */
+
+function getCaudateNucleusGeo(sideSign: -1 | 1): THREE.BufferGeometry {
+  return cached(`caudate-v1-${sideSign}`, () =>
+    buildVesselTree([
+      {
+        // Classic C-shaped Caudate Nucleus: bulbous Head -> tapering Body -> curving Tail into temporal lobe
+        points: [
+          [sideSign * 0.18, 0.20, 0.46],
+          [sideSign * 0.20, 0.34, 0.28],
+          [sideSign * 0.21, 0.36, -0.06],
+          [sideSign * 0.26, 0.24, -0.38],
+          [sideSign * 0.34, 0.02, -0.32],
+          [sideSign * 0.36, -0.08, 0.02],
+        ],
+        rStart: 0.105,
+        rEnd: 0.032,
+        tubularSegs: 28,
+        radialSegs: 14,
+      },
+    ])
+  );
+}
+
+function getLentiformNucleusGeo(sideSign: -1 | 1): THREE.BufferGeometry {
+  return cached(`lentiform-v1-${sideSign}`, () => {
+    // Almond/wedge-shaped Lentiform Nucleus (Putamen laterally + Globus Pallidus medially)
+    // Nestled strictly lateral to internal-capsule (x ~ 0.27) and medial to insula (x ~ 0.51)
+    const putamen = new THREE.SphereGeometry(1, 26, 20);
+    putamen.scale(0.115, 0.175, 0.255);
+    putamen.translate(sideSign * 0.40, 0.16, 0.19);
+    const gp = new THREE.SphereGeometry(1, 22, 16);
+    gp.scale(0.082, 0.125, 0.165);
+    gp.translate(sideSign * 0.32, 0.13, 0.17);
+    const merged = mergeNonIndexedGeos([putamen, gp]);
+    putamen.dispose();
+    gp.dispose();
+    return merged;
+  });
+}
+
+function getCorpusCallosumGeo(): THREE.BufferGeometry {
+  return cached('corpus-callosum-v2', () => {
+    // Smooth analytical C-shaped midline commissural arch (Genu -> Body -> Splenium) with zero SDF pinholes
+    const archPts: Array<[number, number, number]> = [
+      [0, 0.22, 0.52],
+      [0, 0.36, 0.50],
+      [0, 0.44, 0.28],
+      [0, 0.46, -0.04],
+      [0, 0.42, -0.34],
+      [0, 0.28, -0.48],
+    ];
+    const centerArch = buildVesselTree([
+      { points: archPts, rStart: 0.088, rEnd: 0.095, tubularSegs: 28, radialSegs: 16 },
+      {
+        points: archPts.map(([x, y, z]) => [x - 0.12, y - 0.01, z]),
+        rStart: 0.072,
+        rEnd: 0.082,
+        tubularSegs: 24,
+        radialSegs: 14,
+      },
+      {
+        points: archPts.map(([x, y, z]) => [x + 0.12, y - 0.01, z]),
+        rStart: 0.072,
+        rEnd: 0.082,
+        tubularSegs: 24,
+        radialSegs: 14,
+      },
+    ]);
+    return centerArch;
+  });
+}
+
+export function buildDeepBrainNucleiSpecs(typeId?: string): SculptedPartSpec[] {
+  const isMca = typeId === 'MCA-M1-ASPECTS';
+  const isIch = typeId === 'Basal-Ganglia-ICH';
+  return [
+    {
+      id: 'right-caudate-nucleus',
+      label: 'Right Caudate Nucleus',
+      corticalGeo: getCaudateNucleusGeo(-1),
+      cancellousGeo: null,
+      colorHex: isMca ? '#e57c68' : '#c69e8c',
+      defaultColorHex: isMca ? '#e57c68' : '#c69e8c',
+      anatomicalGroup: 'primary',
+    },
+    {
+      id: 'left-caudate-nucleus',
+      label: 'Left Caudate Nucleus',
+      corticalGeo: getCaudateNucleusGeo(1),
+      cancellousGeo: null,
+      colorHex: '#c69e8c',
+      defaultColorHex: '#c69e8c',
+      anatomicalGroup: 'primary',
+    },
+    {
+      id: 'right-lentiform-nucleus',
+      label: 'Right Lentiform (Putamen & GP)',
+      corticalGeo: getLentiformNucleusGeo(-1),
+      cancellousGeo: null,
+      colorHex: isMca ? '#e8685a' : '#ba8e7e',
+      defaultColorHex: isMca ? '#e8685a' : '#ba8e7e',
+      opacity: isIch ? 0.22 : undefined,
+      anatomicalGroup: 'primary',
+    },
+    {
+      id: 'left-lentiform-nucleus',
+      label: 'Left Lentiform (Putamen & GP)',
+      corticalGeo: getLentiformNucleusGeo(1),
+      cancellousGeo: null,
+      colorHex: '#ba8e7e',
+      defaultColorHex: '#ba8e7e',
+      anatomicalGroup: 'primary',
+    },
+    {
+      id: 'corpus-callosum-arch',
+      label: 'Corpus Callosum',
+      corticalGeo: getCorpusCallosumGeo(),
+      cancellousGeo: null,
+      colorHex: '#e6ded0',
+      defaultColorHex: '#e6ded0',
+      opacity: isIch ? 0.20 : 0.72,
+      anatomicalGroup: 'primary',
+    },
+  ];
 }
 
 /* ----------------------------------------------------------------------------
