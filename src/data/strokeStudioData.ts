@@ -18,9 +18,9 @@ export const STROKE_STUDIO_DEF: Studio3DDefinition = {
   audioUrl: '/audio/curriculum/neuro-acute-stroke/slide-01.mp3',
   cameras: [
     { id: 'anterior34', label: '3/4 Cerebral Vascular', pos: [-2.85, 0.95, 2.85], target: [-0.06, 0.04, 0.04] },
-    { id: 'willis', label: 'Circle of Willis 3D', pos: [-0.72, -1.22, 2.18], target: [0, -0.14, 0.34] },
+    { id: 'willis', label: 'Circle of Willis 3D', pos: [0.0, -0.42, 2.55], target: [0, -0.10, 0.24] },
     { id: 'axial', label: 'Axial CT/DWI Plane', pos: [-0.20, 4.35, 0.72], target: [0, 0.04, 0.04] },
-    { id: 'basalWillis', label: 'Basal Skull Base', pos: [-1.35, -1.55, 3.10], target: [0, -0.08, 0.28] },
+    { id: 'basalWillis', label: 'Basal Skull Base', pos: [0.0, -1.65, 2.95], target: [0, -0.08, 0.28] },
     { id: 'sagittal', label: 'Sagittal Falx & SSS', pos: [-3.40, 1.35, -1.60], target: [0, 0.16, -0.15] },
   ],
   classification: {

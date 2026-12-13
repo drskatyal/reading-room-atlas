@@ -1875,3 +1875,66 @@
   border-radius: 6px;
   background: #07090e;
 }
+
+
+/* Calm 1-Line At-a-Glance Summary & Collapsible Fellowship Deep-Dive */
+.v2-s3d-summary-lead {
+  margin: 0;
+  padding: 10px 12px;
+  border-left: 2px solid var(--v2-gold);
+  border-radius: 0 6px 6px 0;
+  background: rgba(214, 182, 118, 0.06);
+  color: var(--v2-ink-1);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.v2-s3d-details {
+  border: 1px solid var(--v2-line);
+  border-radius: 7px;
+  background: rgba(8, 11, 18, 0.55);
+  overflow: hidden;
+}
+
+.v2-s3d-details summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  font-family: var(--v2-font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--v2-ink-2);
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.14s ease, background 0.14s ease;
+}
+
+.v2-s3d-details summary::-webkit-details-marker {
+  display: none;
+}
+
+.v2-s3d-details summary:hover {
+  color: var(--v2-gold-bright);
+  background: rgba(214, 182, 118, 0.05);
+}
+
+.v2-s3d-details[open] .v2-s3d-details-chev {
+  transform: rotate(180deg);
+}
+
+.v2-s3d-details-chev {
+  transition: transform 0.18s ease;
+  flex-shrink: 0;
+}
+
+.v2-s3d-details-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 13px 14px;
+  border-top: 1px solid var(--v2-line);
+}

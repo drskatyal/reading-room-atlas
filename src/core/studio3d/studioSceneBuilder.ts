@@ -1641,10 +1641,19 @@ export function applyStudioMaterialState(
     const hasCvstClot = parts.some((p) => p.id === 'sss-thrombus-cast');
     if (hiddenByFocus) {
       part.group.visible = false;
-    } else if ((brainMode === 'open' || brainMode === 'peel') && part.brainLayer === 'right-shell') {
+    } else if (
+      (brainMode === 'open' || brainMode === 'peel') &&
+      (part.brainLayer === 'right-shell' ||
+        (part.id === 'dural-venous-sinuses' && !hasCvstClot))
+    ) {
       // Peel right hemisphere outer gyri cleanly so insula, caudate, lentiform, ventricles & Circle of Willis are unobstructed!
       part.group.visible = false;
-    } else if (brainMode === 'deep' && (part.brainLayer === 'right-shell' || part.brainLayer === 'left-shell')) {
+    } else if (
+      brainMode === 'deep' &&
+      (part.brainLayer === 'right-shell' ||
+        part.brainLayer === 'left-shell' ||
+        (part.id === 'dural-venous-sinuses' && !hasCvstClot))
+    ) {
       // Deep Core peel: remove BOTH outer cortical hemispheres leaving only deep internal nuclei, ventricles, brainstem & pathology!
       part.group.visible = false;
     } else if (

@@ -367,9 +367,9 @@ function buildDomedVesselSegment(branch: VesselBranch): THREE.BufferGeometry {
   tube.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   tube.setIndex(indices);
 
-  const capA = new THREE.SphereGeometry(branch.rStart * 0.99, rSegs, 8);
+  const capA = new THREE.SphereGeometry(branch.rStart * 0.90, rSegs, 8);
   capA.translate(sampled[0].x, sampled[0].y, sampled[0].z);
-  const capB = new THREE.SphereGeometry(branch.rEnd * 0.99, rSegs, 8);
+  const capB = new THREE.SphereGeometry(branch.rEnd * 0.88, rSegs, 8);
   const last = sampled[sampled.length - 1];
   capB.translate(last.x, last.y, last.z);
 
@@ -406,24 +406,18 @@ function cached(key: string, builder: () => THREE.BufferGeometry): THREE.BufferG
  * Anatomically Anchored Circle of Willis (Strictly Matched to brain-anatomical.glb!)
  * ---------------------------------------------------------------------------- */
 
-function getCircleOfWillisBase(opts: {
-  excludeRightM1?: boolean;
-  excludeRightDistalMca?: boolean;
-  narrowRightIca?: boolean;
-}): THREE.BufferGeometry {
-  const key = `cow-v3-${Number(Boolean(opts.excludeRightM1))}-${Number(Boolean(opts.excludeRightDistalMca))}-${Number(Boolean(opts.narrowRightIca))}`;
-  return cached(key, () => {
-    const rIcaR = opts.narrowRightIca ? 0.015 : 0.032;
-    const branches: VesselBranch[] = [
-      // Bilateral V4 Vertebral Arteries ascending anterior to medulla into Basilar Artery
+function getPosteriorCirculationGeo(): THREE.BufferGeometry {
+  return cached('cow-post-v4', () =>
+    buildVesselTree([
+      // Bilateral V4 Vertebral Arteries ascending into midline Basilar Artery
       {
         points: [
           [-0.14, -0.84, -0.04],
           [-0.09, -0.69, 0.14],
           [0.0, -0.58, 0.24],
         ],
-        rStart: 0.025,
-        rEnd: 0.025,
+        rStart: 0.024,
+        rEnd: 0.024,
       },
       {
         points: [
@@ -431,18 +425,18 @@ function getCircleOfWillisBase(opts: {
           [0.09, -0.69, 0.14],
           [0.0, -0.58, 0.24],
         ],
-        rStart: 0.025,
-        rEnd: 0.025,
+        rStart: 0.024,
+        rEnd: 0.024,
       },
-      // Bilateral PICA (Posterior Inferior Cerebellar Artery) looping around medulla to inferior cerebellum
+      // Bilateral PICA
       {
         points: [
           [-0.10, -0.72, 0.09],
           [-0.22, -0.74, -0.08],
           [-0.30, -0.68, -0.34],
         ],
-        rStart: 0.012,
-        rEnd: 0.008,
+        rStart: 0.011,
+        rEnd: 0.007,
       },
       {
         points: [
@@ -450,70 +444,69 @@ function getCircleOfWillisBase(opts: {
           [0.22, -0.74, -0.08],
           [0.30, -0.68, -0.34],
         ],
-        rStart: 0.012,
-        rEnd: 0.008,
+        rStart: 0.011,
+        rEnd: 0.007,
       },
-      // Basilar Artery along anterior midline sulcus of Pons up to interpeduncular cistern
+      // Basilar Artery along anterior midline of Pons
       {
         points: [
           [0.0, -0.58, 0.24],
           [0.0, -0.38, 0.27],
           [0.0, -0.20, 0.24],
         ],
-        rStart: 0.032,
-        rEnd: 0.029,
+        rStart: 0.031,
+        rEnd: 0.028,
       },
-      // Bilateral AICA (Anterior Inferior Cerebellar Artery) from lower basilar
+      // Bilateral AICA & SCA
       {
         points: [
           [0.0, -0.49, 0.25],
           [-0.18, -0.50, 0.16],
-          [-0.34, -0.48, -0.04],
+          [-0.32, -0.48, -0.04],
         ],
-        rStart: 0.011,
-        rEnd: 0.007,
+        rStart: 0.010,
+        rEnd: 0.006,
       },
       {
         points: [
           [0.0, -0.49, 0.25],
           [0.18, -0.50, 0.16],
-          [0.34, -0.48, -0.04],
+          [0.32, -0.48, -0.04],
         ],
-        rStart: 0.011,
-        rEnd: 0.007,
+        rStart: 0.010,
+        rEnd: 0.006,
       },
-      // Bilateral SCA (Superior Cerebellar Artery) immediately below P1 hugging midbrain-pons junction
       {
         points: [
           [0.0, -0.24, 0.25],
           [-0.16, -0.26, 0.16],
           [-0.28, -0.30, -0.10],
-          [-0.30, -0.36, -0.40],
+          [-0.30, -0.36, -0.38],
         ],
-        rStart: 0.014,
-        rEnd: 0.009,
+        rStart: 0.013,
+        rEnd: 0.008,
       },
       {
         points: [
           [0.0, -0.24, 0.25],
           [0.16, -0.26, 0.16],
           [0.28, -0.30, -0.10],
-          [0.30, -0.36, -0.40],
+          [0.30, -0.36, -0.38],
         ],
-        rStart: 0.014,
-        rEnd: 0.009,
+        rStart: 0.013,
+        rEnd: 0.008,
       },
-      // Right & Left PCA (P1 -> P2 wrapping around Midbrain toward Occipital lobes)
+      // Bilateral P1 -> P2 PCAs wrapping around Midbrain
       {
         points: [
           [0.0, -0.20, 0.24],
           [-0.14, -0.18, 0.19],
           [-0.25, -0.16, 0.02],
           [-0.24, -0.14, -0.32],
-          [-0.20, -0.10, -0.68],
+          [-0.20, -0.10, -0.66],
         ],
-        rStart: 0.023,
-        rEnd: 0.014,
+        rStart: 0.022,
+        rEnd: 0.013,
       },
       {
         points: [
@@ -521,11 +514,43 @@ function getCircleOfWillisBase(opts: {
           [0.14, -0.18, 0.19],
           [0.25, -0.16, 0.02],
           [0.24, -0.14, -0.32],
-          [0.20, -0.10, -0.68],
+          [0.20, -0.10, -0.66],
         ],
-        rStart: 0.023,
+        rStart: 0.022,
+        rEnd: 0.013,
+      },
+      // Bilateral PComm bridges connecting posterior & anterior rings
+      {
+        points: [
+          [-0.19, -0.14, 0.37],
+          [-0.17, -0.16, 0.28],
+          [-0.14, -0.18, 0.19],
+        ],
+        rStart: 0.014,
         rEnd: 0.014,
       },
+      {
+        points: [
+          [0.19, -0.14, 0.37],
+          [0.17, -0.16, 0.28],
+          [0.14, -0.18, 0.19],
+        ],
+        rStart: 0.014,
+        rEnd: 0.014,
+      },
+    ])
+  );
+}
+
+function getCircleOfWillisBase(opts: {
+  excludeRightM1?: boolean;
+  excludeRightDistalMca?: boolean;
+  narrowRightIca?: boolean;
+}): THREE.BufferGeometry {
+  const key = `cow-ant-v4-${Number(Boolean(opts.excludeRightM1))}-${Number(Boolean(opts.excludeRightDistalMca))}-${Number(Boolean(opts.narrowRightIca))}`;
+  return cached(key, () => {
+    const rIcaR = opts.narrowRightIca ? 0.015 : 0.031;
+    const branches: VesselBranch[] = [
       // Right Carotid Siphon & Supraclinoid ICA (authentic S-curve hugging pituitary [0, -0.27, 0.38])
       {
         points: [
@@ -536,7 +561,7 @@ function getCircleOfWillisBase(opts: {
           [-0.19, -0.08, 0.38],
         ],
         rStart: rIcaR,
-        rEnd: 0.030,
+        rEnd: 0.029,
       },
       // Left Carotid Siphon & Supraclinoid ICA
       {
@@ -547,44 +572,25 @@ function getCircleOfWillisBase(opts: {
           [0.19, -0.20, 0.44],
           [0.19, -0.08, 0.38],
         ],
-        rStart: 0.032,
-        rEnd: 0.030,
+        rStart: 0.031,
+        rEnd: 0.029,
       },
-      // Bilateral Ophthalmic Arteries projecting anteriorly off the carotid siphon knee
+      // Bilateral Ophthalmic Arteries
       {
         points: [
           [-0.20, -0.28, 0.47],
-          [-0.22, -0.26, 0.64],
+          [-0.22, -0.26, 0.62],
         ],
-        rStart: 0.011,
-        rEnd: 0.008,
+        rStart: 0.010,
+        rEnd: 0.007,
       },
       {
         points: [
           [0.20, -0.28, 0.47],
-          [0.22, -0.26, 0.64],
+          [0.22, -0.26, 0.62],
         ],
-        rStart: 0.011,
-        rEnd: 0.008,
-      },
-      // Bilateral PComm bridges (ICA -> P1)
-      {
-        points: [
-          [-0.19, -0.14, 0.37],
-          [-0.17, -0.16, 0.28],
-          [-0.14, -0.18, 0.19],
-        ],
-        rStart: 0.015,
-        rEnd: 0.015,
-      },
-      {
-        points: [
-          [0.19, -0.14, 0.37],
-          [0.17, -0.16, 0.28],
-          [0.14, -0.18, 0.19],
-        ],
-        rStart: 0.015,
-        rEnd: 0.015,
+        rStart: 0.010,
+        rEnd: 0.007,
       },
       // Bilateral A1 ACAs -> AComm ([0, -0.02, 0.56]) -> A2 Pericallosal & Callosomarginal arches
       {
@@ -597,8 +603,8 @@ function getCircleOfWillisBase(opts: {
           [-0.03, 0.58, 0.05],
           [-0.03, 0.44, -0.34],
         ],
-        rStart: 0.022,
-        rEnd: 0.014,
+        rStart: 0.021,
+        rEnd: 0.012,
       },
       {
         points: [
@@ -610,27 +616,27 @@ function getCircleOfWillisBase(opts: {
           [0.03, 0.58, 0.05],
           [0.03, 0.44, -0.34],
         ],
-        rStart: 0.022,
-        rEnd: 0.014,
+        rStart: 0.021,
+        rEnd: 0.012,
       },
       // Bilateral Callosomarginal branches off A2
       {
         points: [
           [-0.03, 0.34, 0.58],
-          [-0.05, 0.62, 0.46],
-          [-0.06, 0.78, 0.16],
+          [-0.05, 0.60, 0.46],
+          [-0.06, 0.74, 0.18],
         ],
-        rStart: 0.013,
-        rEnd: 0.009,
+        rStart: 0.012,
+        rEnd: 0.008,
       },
       {
         points: [
           [0.03, 0.34, 0.58],
-          [0.05, 0.62, 0.46],
-          [0.06, 0.78, 0.16],
+          [0.05, 0.60, 0.46],
+          [0.06, 0.74, 0.18],
         ],
-        rStart: 0.013,
-        rEnd: 0.009,
+        rStart: 0.012,
+        rEnd: 0.008,
       },
       // Anterior Communicating Artery (AComm)
       {
@@ -639,8 +645,8 @@ function getCircleOfWillisBase(opts: {
           [0.0, -0.02, 0.565],
           [0.035, -0.02, 0.56],
         ],
-        rStart: 0.017,
-        rEnd: 0.017,
+        rStart: 0.016,
+        rEnd: 0.016,
       },
       // Left M1 MCA trunk + Lateral Lenticulostriate Perforators + M2/M3 Insular fan (patent control)
       {
@@ -649,8 +655,8 @@ function getCircleOfWillisBase(opts: {
           [0.36, -0.05, 0.34],
           [0.52, 0.02, 0.29],
         ],
-        rStart: 0.028,
-        rEnd: 0.024,
+        rStart: 0.027,
+        rEnd: 0.022,
       },
       {
         points: [
@@ -658,8 +664,8 @@ function getCircleOfWillisBase(opts: {
           [0.37, 0.06, 0.28],
           [0.39, 0.18, 0.22],
         ],
-        rStart: 0.008,
-        rEnd: 0.006,
+        rStart: 0.007,
+        rEnd: 0.005,
       },
       {
         points: [
@@ -667,8 +673,8 @@ function getCircleOfWillisBase(opts: {
           [0.43, 0.08, 0.25],
           [0.44, 0.19, 0.18],
         ],
-        rStart: 0.008,
-        rEnd: 0.006,
+        rStart: 0.007,
+        rEnd: 0.005,
       },
       {
         points: [
@@ -676,8 +682,8 @@ function getCircleOfWillisBase(opts: {
           [0.62, 0.18, 0.36],
           [0.72, 0.42, 0.44],
         ],
-        rStart: 0.020,
-        rEnd: 0.013,
+        rStart: 0.018,
+        rEnd: 0.010,
       },
       {
         points: [
@@ -685,8 +691,8 @@ function getCircleOfWillisBase(opts: {
           [0.64, 0.24, 0.16],
           [0.74, 0.46, -0.02],
         ],
-        rStart: 0.020,
-        rEnd: 0.013,
+        rStart: 0.018,
+        rEnd: 0.010,
       },
       {
         points: [
@@ -694,8 +700,8 @@ function getCircleOfWillisBase(opts: {
           [0.64, 0.12, -0.04],
           [0.72, 0.22, -0.34],
         ],
-        rStart: 0.019,
-        rEnd: 0.012,
+        rStart: 0.017,
+        rEnd: 0.010,
       },
     ];
 
@@ -707,8 +713,8 @@ function getCircleOfWillisBase(opts: {
             [-0.36, -0.05, 0.34],
             [-0.52, 0.02, 0.29],
           ],
-          rStart: 0.028,
-          rEnd: 0.024,
+          rStart: 0.027,
+          rEnd: 0.022,
         },
         {
           points: [
@@ -716,8 +722,8 @@ function getCircleOfWillisBase(opts: {
             [-0.37, 0.06, 0.28],
             [-0.39, 0.18, 0.22],
           ],
-          rStart: 0.008,
-          rEnd: 0.006,
+          rStart: 0.007,
+          rEnd: 0.005,
         },
         {
           points: [
@@ -725,8 +731,8 @@ function getCircleOfWillisBase(opts: {
             [-0.43, 0.08, 0.25],
             [-0.44, 0.19, 0.18],
           ],
-          rStart: 0.008,
-          rEnd: 0.006,
+          rStart: 0.007,
+          rEnd: 0.005,
         }
       );
     }
@@ -1417,21 +1423,33 @@ export function buildStrokePartSpecs(typeId: string): SculptedPartSpec[] {
   const isIch = typeId === 'Basal-Ganglia-ICH';
   const isCvst = typeId === 'Venous-Sinus-CVST';
 
-  // 1. Complete 3D Circle of Willis (muted rose arterial base so active pathology pops!)
-  specs.push({
-    id: 'circle-of-willis',
-    label: 'Circle of Willis',
-    corticalGeo: getCircleOfWillisBase({
-      excludeRightM1: isMca,
-      excludeRightDistalMca: isMca,
-      narrowRightIca: isWatershed,
-    }),
-    cancellousGeo: null,
-    colorHex: '#b34b56',
-    defaultColorHex: '#b34b56',
-    anatomicalGroup: 'secondary',
-    pinSublabel: typeId === 'Normal' ? 'Patent Polygonal Collateral Ring' : undefined,
-  });
+  // 1. Complete 3D Circle of Willis split clearly into Anterior (ICA/MCA/ACA) & Posterior (Vertebrobasilar/PCA) rings!
+  specs.push(
+    {
+      id: 'circle-of-willis',
+      label: 'Anterior Circulation (ICA · MCA · ACA)',
+      corticalGeo: getCircleOfWillisBase({
+        excludeRightM1: isMca,
+        excludeRightDistalMca: isMca,
+        narrowRightIca: isWatershed,
+      }),
+      cancellousGeo: null,
+      colorHex: '#cc4652',
+      defaultColorHex: '#cc4652',
+      anatomicalGroup: 'secondary',
+      pinSublabel: typeId === 'Normal' ? 'ICA · A1/AComm · M1/M2' : undefined,
+    },
+    {
+      id: 'posterior-circulation',
+      label: 'Posterior Circulation (Basilar · PCA)',
+      corticalGeo: getPosteriorCirculationGeo(),
+      cancellousGeo: null,
+      colorHex: '#d48658',
+      defaultColorHex: '#d48658',
+      anatomicalGroup: 'secondary',
+      pinSublabel: typeId === 'Normal' ? 'Vertebral · Basilar · PComm · PCA' : undefined,
+    }
+  );
 
   // 2. Dural Venous Sinuses (translucent expanded sleeve in CVST so thrombus inside is crystal clear!)
   specs.push({

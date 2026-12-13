@@ -1647,48 +1647,8 @@ export function Studio3DWorkspace({
             </span>
           </div>
 
-          {/* Exactly 5 Quiet Circular Icon Controls */}
+          {/* Calm 4-Control Topbar Action Rail */}
           <div className="v2-topbar-right" style={{ gap: '6px' }}>
-            <button
-              type="button"
-              className={`v2-icon-btn ${animateMotion ? 'is-active' : ''}`}
-              onClick={handleTogglePlay}
-              title="Play / Pause cut-out animation (Space)"
-              aria-label="Play or pause motion"
-            >
-              {animateMotion ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
-            </button>
-
-            <button
-              type="button"
-              className={`v2-icon-btn ${exploded ? 'is-active' : ''}`}
-              onClick={() => setExploded((v) => !v)}
-              title="Explode fragments (E)"
-              aria-label="Explode view"
-            >
-              <Expand size={15} />
-            </button>
-
-            <button
-              type="button"
-              className={`v2-icon-btn ${sliceEnabled ? 'is-active' : ''}`}
-              onClick={() => setSliceEnabled((v) => !v)}
-              title="Cutaway cross-section slice (S)"
-              aria-label="Toggle cutaway slice"
-            >
-              <Scissors size={15} />
-            </button>
-
-            <button
-              type="button"
-              className={`v2-icon-btn ${xray ? 'is-active' : ''}`}
-              onClick={() => setXray((v) => !v)}
-              title={`${studioDef.xrayLabel} (X)`}
-              aria-label="Toggle X-Ray shader"
-            >
-              <Scan size={15} />
-            </button>
-
             <button
               type="button"
               className={`v2-icon-btn ${showLabels && !isQuizMasked ? 'is-active' : ''}`}
@@ -1740,6 +1700,48 @@ export function Studio3DWorkspace({
 
               {moreMenuOpen && (
                 <div className="v2-menu-panel">
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${sliceEnabled ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setSliceEnabled((v) => !v);
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Scissors size={13} /> Cross-Section Slice
+                    </span>
+                    <span className="v2-kbd-hint">S</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${exploded ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setExploded((v) => !v);
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Expand size={13} /> Explode Anatomy
+                    </span>
+                    <span className="v2-kbd-hint">E</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className={`v2-menu-item ${xray ? 'is-active' : ''}`}
+                    onClick={() => {
+                      setXray((v) => !v);
+                      setMoreMenuOpen(false);
+                    }}
+                  >
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <Scan size={13} /> {studioDef.xrayLabel}
+                    </span>
+                    <span className="v2-kbd-hint">X</span>
+                  </button>
+
                   <button
                     type="button"
                     className={`v2-menu-item ${displaced ? 'is-active' : ''}`}
@@ -1988,18 +1990,16 @@ export function Studio3DWorkspace({
               {(
                 studioDef.id === 'neuro-vascular'
                   ? ([
-                      { id: 'full', label: 'Full', title: 'Full intact gyrated cortex' },
-                      { id: 'peel', label: 'Peel R', title: 'Peel right outer cortex to expose deep nuclei' },
-                      { id: 'deep', label: 'Deep Core', title: 'Peel both hemispheres to basal ganglia, ventricles & brainstem' },
-                      { id: 'axial', label: 'Axial Cut', title: 'Interactive axial CT/DWI surgical slice' },
-                      { id: 'willis', label: 'Circle of Willis', title: 'Isolated 3D CTA/MRA Circle of Willis view' },
+                      { id: 'full', label: 'Brain', title: 'Full intact gyrated cortex' },
+                      { id: 'peel', label: 'Peel', title: 'Peel outer cortex to reveal deep internal structures' },
+                      { id: 'axial', label: 'Axial', title: 'Interactive axial CT/DWI surgical slice' },
+                      { id: 'willis', label: 'Willis', title: 'Symmetrical 3D Circle of Willis arteries only' },
                       { id: 'glass', label: 'Glass', title: 'Translucent glass cortex with vascular territory tint' },
                     ] as const)
                   : ([
-                      { id: 'axial', label: 'Axial Cut', title: 'Axial surgical cut plane' },
-                      { id: 'coronal', label: 'Coronal Cut', title: 'Coronal surgical cut plane' },
-                      { id: 'peel', label: 'Peel R', title: 'Peel right hemisphere cortex' },
-                      { id: 'deep', label: 'Deep Core', title: 'Peel both hemispheres to internal structures' },
+                      { id: 'axial', label: 'Axial', title: 'Axial surgical cut plane' },
+                      { id: 'coronal', label: 'Coronal', title: 'Coronal surgical cut plane' },
+                      { id: 'peel', label: 'Peel', title: 'Peel outer cortex to reveal deep structures' },
                       { id: 'glass', label: 'Glass', title: 'Translucent glass brain' },
                     ] as const)
               ).map((opt) => (
@@ -2008,7 +2008,7 @@ export function Studio3DWorkspace({
                   type="button"
                   title={opt.title}
                   className={
-                    brainViewMode === opt.id || (opt.id === 'peel' && brainViewMode === 'open')
+                    brainViewMode === opt.id || (opt.id === 'peel' && (brainViewMode === 'open' || brainViewMode === 'deep'))
                       ? 'is-active'
                       : ''
                   }
@@ -2239,12 +2239,12 @@ export function Studio3DWorkspace({
                       <h1 className="v2-s3d-panel-title">{activeType.title}</h1>
                     </div>
 
-                    <p className="v2-s3d-panel-def">{activeType.definition}</p>
+                    <p className="v2-s3d-summary-lead">{activeType.shortSubtitle}</p>
 
                     {currentRefPlate && (
                       <div className="v2-s3d-plate-card">
                         <div className="v2-s3d-plate-head">
-                          <span className="s3d-micro-head">ANATOMICAL &amp; IMAGING PLATE</span>
+                          <span className="s3d-micro-head">VISUAL GUIDE</span>
                           {referencePlates.length > 1 && (
                             <div className="v2-s3d-plate-tabs" role="tablist" aria-label="Reference plates">
                               {referencePlates.map((pl, idx) => (
@@ -2274,27 +2274,8 @@ export function Studio3DWorkspace({
                       </div>
                     )}
 
-                    {radDepth && radDepth.sequences.length > 0 && (
-                      <div className="v2-s3d-panel-block">
-                        <span className="s3d-micro-head">SEQUENCE-BY-SEQUENCE SIGNAL MATRIX</span>
-                        <div className="v2-rad-table">
-                          {radDepth.sequences.map((row, idx) => (
-                            <div key={idx} className="v2-rad-seq-row">
-                              <span className="v2-rad-seq-name">{row.sequence}</span>
-                              <p className="v2-rad-seq-body">{row.appearance}</p>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
                     <div className="v2-s3d-panel-block">
-                      <span className="s3d-micro-head">CLINCHING FEATURE &amp; MANAGEMENT</span>
-                      <div className="v2-s3d-clinch-box">{activeType.whatItMeans}</div>
-                    </div>
-
-                    <div className="v2-s3d-panel-block">
-                      <span className="s3d-micro-head">KEY IMAGING CHECKPOINTS</span>
+                      <span className="s3d-micro-head">WHAT TO LOOK FOR</span>
                       <ul className="v2-s3d-panel-list">
                         {activeType.onImaging.map((line, i) => (
                           <li key={i}>{line}</li>
@@ -2303,9 +2284,32 @@ export function Studio3DWorkspace({
                     </div>
 
                     <div className="v2-s3d-panel-block">
-                      <span className="s3d-micro-head">3D ANATOMICAL COMPONENTS</span>
-                      <p className="v2-s3d-components-line">{activeType.fragments.join(' · ')}</p>
+                      <span className="s3d-micro-head">BOTTOM LINE</span>
+                      <div className="v2-s3d-clinch-box">{activeType.whatItMeans}</div>
                     </div>
+
+                    <details className="v2-s3d-details">
+                      <summary>
+                        <span>
+                          Detailed CT / MRI Signal Matrix &amp; Overview
+                          {radDepth && radDepth.sequences.length > 0 ? ` (${radDepth.sequences.length})` : ''}
+                        </span>
+                        <ChevronDown size={14} className="v2-s3d-details-chev" />
+                      </summary>
+                      <div className="v2-s3d-details-body">
+                        <p className="v2-s3d-panel-def">{activeType.definition}</p>
+                        {radDepth && radDepth.sequences.length > 0 && (
+                          <div className="v2-rad-table">
+                            {radDepth.sequences.map((row, idx) => (
+                              <div key={idx} className="v2-rad-seq-row">
+                                <span className="v2-rad-seq-name">{row.sequence}</span>
+                                <p className="v2-rad-seq-body">{row.appearance}</p>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </details>
                   </>
                 )}
 
