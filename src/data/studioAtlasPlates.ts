@@ -52,12 +52,26 @@ export type AtlasPlateOverlay =
       opacity?: number;
     };
 
+export interface AtlasPlateAltView {
+  primaryLabel: string;
+  label: string;
+  src: string;
+  title: string;
+  hotspots: AtlasPlateHotspot[];
+  vectorArrow?: AtlasPlateVectorArrow;
+  overlays?: AtlasPlateOverlay[];
+}
+
 export interface AtlasPlateConfig {
   src: string;
   title: string;
   defaultMode: 'plate' | '3d';
-  /** When true (Brain studios), keeps the stage cleanly in Illustrated Atlas mode without cluttering it with 3D Brain buttons (3D remains available in the More menu). */
+  /** When true (Brain parenchymal/hemorrhage studios), keeps the stage purely in Illustrated Atlas mode (3D remains tucked in More menu). */
   hide3DToggle?: boolean;
+  /** Optional custom label for the 3D toggle (e.g., '3D CTA', '3D MRV') when hide3DToggle is false. */
+  toggle3DLabel?: string;
+  /** Optional complementary second 2D plane (e.g., Axial NCCT <-> CTA Vessels on MCA M1 occlusion). */
+  altView?: AtlasPlateAltView;
   hotspots: AtlasPlateHotspot[];
   vectorArrow?: AtlasPlateVectorArrow;
   overlays?: AtlasPlateOverlay[];
@@ -81,7 +95,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.willis,
         title: 'Circle of Willis — Arterial Polygon Roadmap',
         defaultMode: 'plate',
-        hide3DToggle: true,
+        toggle3DLabel: '3D CTA',
         hotspots: [
           {
             id: 'ica',
@@ -210,6 +224,86 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
             summary: 'Always compare side-to-side in narrow stroke windows (W35/L35): crisp gray-white contrast on the left immediately exposes right effacement.',
           },
         ],
+        altView: {
+          primaryLabel: 'Axial NCCT',
+          label: 'CTA Vessels',
+          src: PLATES.willis,
+          title: 'Right M1 MCA Thrombus Cutoff — CTA Vessel Map',
+          overlays: [
+            // Bright hyperdense intraluminal thrombus cast along Right M1 horizontal stem
+            {
+              kind: 'path',
+              d: 'M 41.2 48.2 L 32.8 46.5',
+              fill: 'none',
+              stroke: '#ff3048',
+              strokeWidth: 2.2,
+            },
+            {
+              kind: 'path',
+              d: 'M 41.2 48.2 L 32.8 46.5',
+              fill: 'none',
+              stroke: '#ffd584',
+              strokeWidth: 0.7,
+              dash: '1.2 0.8',
+            },
+            // Ghosted distal right M2/M3 cutoff zone
+            {
+              kind: 'ellipse',
+              cx: 26.5,
+              cy: 43.5,
+              rx: 7.5,
+              ry: 13.5,
+              fill: 'rgba(20, 26, 38, 0.56)',
+              stroke: '#ff7a84',
+              strokeWidth: 0.45,
+              dash: '1.6 1.0',
+            },
+          ],
+          hotspots: [
+            {
+              id: 'm1-clot',
+              num: 1,
+              x: 37.2,
+              y: 47.4,
+              label: 'Hyperdense Right M1 Thrombus (LVO)',
+              shortLabel: 'M1 Clot',
+              badge: 'THROMBECTOMY TARGET',
+              summary: 'Fresh red-cell-rich thrombus occludes the horizontal M1 stem (> 43 HU on thin-slice NCCT); abrupt contrast cutoff on CTA triggers mechanical thrombectomy.',
+              isPathology: true,
+            },
+            {
+              id: 'm2-cutoff',
+              num: 2,
+              x: 27.5,
+              y: 42.5,
+              label: 'Distal M2/M3 Sylvian Cutoff & Collaterals',
+              shortLabel: 'M2/M3 Cutoff',
+              badge: 'CTA COLLATERALS',
+              summary: 'Grade leptomeningeal pial back-filling beyond the M1 block on multiphase CTA — robust collaterals preserve salvageable ischemic penumbra.',
+              isPathology: true,
+            },
+            {
+              id: 'ica-t',
+              num: 3,
+              x: 41.8,
+              y: 55.2,
+              label: 'Right ICA Terminus & Lenticulostriates',
+              shortLabel: 'ICA Terminus',
+              badge: 'PERFORATOR RISK',
+              summary: 'Proximal M1 clot starves medial/lateral lenticulostriate end-arteries directly, causing rapid basal ganglia infarction seen on the Axial NCCT view.',
+            },
+            {
+              id: 'left-m1',
+              num: 4,
+              x: 63.0,
+              y: 47.0,
+              label: 'Patent Contralateral Left M1 MCA',
+              shortLabel: 'Normal Left M1',
+              badge: 'CTA SYMMETRY',
+              summary: 'Compare right M1 directly to the crisp symmetric opacification of the left M1 trunk and Sylvian M2/M3 candelabra.',
+            },
+          ],
+        },
       };
     }
 
@@ -416,7 +510,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.willis,
         title: 'Ruptured AComm Berry Aneurysm & Basal Cistern SAH',
         defaultMode: 'plate',
-        hide3DToggle: true,
+        toggle3DLabel: '3D CTA',
         overlays: [
           // 5-Pointed crimson Suprasellar & Sylvian Star SAH
           {
@@ -546,7 +640,7 @@ export function getAtlasPlateForCase(studioId: string, typeId: string): AtlasPla
         src: PLATES.sinuses,
         title: 'Superior Sagittal Sinus Thrombosis (CVST)',
         defaultMode: 'plate',
-        hide3DToggle: true,
+        toggle3DLabel: '3D MRV',
         overlays: [
           // Crimson intraluminal SSS thrombus cast
           {

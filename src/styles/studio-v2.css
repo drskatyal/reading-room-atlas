@@ -2002,6 +2002,17 @@
   padding-top: 24px;
 }
 
+.v2-atlas-top-controls {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .v2-atlas-compare-switch {
   display: inline-flex;
   align-items: center;

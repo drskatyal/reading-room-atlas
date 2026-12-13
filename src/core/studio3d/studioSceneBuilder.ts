@@ -1661,9 +1661,10 @@ export function applyStudioMaterialState(
       (part.brainLayer === 'right-shell' ||
         part.brainLayer === 'left-shell' ||
         (part.brainLayer === 'deep-core' && !isWillisAnchor) ||
+        (hasCvstClot && part.id === 'circle-of-willis') ||
         (isWillisExcludedOverlay && !(hasCvstClot && part.id === 'dural-venous-sinuses')))
     ) {
-      // Dedicated Circle of Willis 3D angiography view: pure unobstructed arterial tree over whisper-faint brainstem/pituitary anchor!
+      // Dedicated 3D Vascular Angiography / MRV mode: pure unobstructed Circle of Willis CTA (or Dural Venous Sinuses MRV for CVST)!
       part.group.visible = false;
     } else if (part.isNeighbor) {
       part.group.visible = opts.showNeighbors && !isPeeled;

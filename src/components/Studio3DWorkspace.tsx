@@ -150,10 +150,18 @@ function computeFocusedBounds(
 ): { center: THREE.Vector3; radius: number; tight?: boolean } {
   if (!built) return { center: new THREE.Vector3(0, 0, 0), radius: 1.8 };
   if (brainViewMode === 'willis') {
+    const hasCvstClot = built.parts.some((p) => p.id === 'sss-thrombus-cast');
     const box = new THREE.Box3();
     let count = 0;
     for (const p of built.parts) {
-      if (p.id === 'circle-of-willis' || (p.brainLayer === 'lesion' && p.id !== 'dural-venous-sinuses' && p.id !== 'cranial-sutures' && p.id !== 'midline-falx')) {
+      const includePart = hasCvstClot
+        ? p.id === 'dural-venous-sinuses' || p.id === 'sss-thrombus-cast'
+        : p.id === 'circle-of-willis' ||
+          (p.brainLayer === 'lesion' &&
+            p.id !== 'dural-venous-sinuses' &&
+            p.id !== 'cranial-sutures' &&
+            p.id !== 'midline-falx');
+      if (includePart) {
         box.expandByObject(p.group);
         count++;
       }
@@ -1172,13 +1180,13 @@ function getDefaultBrainInterior(
       return { mode: 'full', camId: 'anterior34', sliceAxis: 'axial', slicePos: 0.14 };
     }
     if (typeId === 'Venous-Sinus-CVST') {
-      return { mode: 'full', camId: 'sagittal', sliceAxis: 'axial', slicePos: 0.14 };
+      return { mode: 'willis', camId: 'sagittal', sliceAxis: 'axial', slicePos: 0.14 };
     }
     if (typeId === 'Basal-Ganglia-ICH') {
       return { mode: 'axial', camId: 'axial', sliceAxis: 'axial', slicePos: 0.05 };
     }
     if (typeId === 'Aneurysmal-SAH') {
-      return { mode: 'glass', camId: 'basalWillis', sliceAxis: 'axial', slicePos: 0.08 };
+      return { mode: 'willis', camId: 'willis', sliceAxis: 'axial', slicePos: 0.08 };
     }
     return { mode: 'glass', camId: 'anterior34', sliceAxis: 'axial', slicePos: 0.16 };
   }
@@ -1274,30 +1282,56 @@ export function Studio3DWorkspace({
   const [stageMode, setStageMode] = useState<'plate' | '3d'>(() => atlasPlate?.defaultMode ?? '3d');
   const isShowingPlate = Boolean(atlasPlate) && stageMode === 'plate' && compareIds.length === 0;
 
+  const isExtraAxialHematoma =
+    studioDef.id === 'neuro-vascular' &&
+    (activeType.id === 'Epidural-Hematoma' || activeType.id === 'Subdural-Hematoma');
+
   const referencePlates: Array<{ label: string; title: string; src: string }> =
     studioDef.id === 'neuro-vascular'
-      ? [
-          {
-            label: 'Clinical CT/MRI',
-            title: studioDef.realCaseTitle,
-            src: studioDef.realCaseImage,
-          },
-          {
-            label: 'Circle of Willis',
-            title: '3D Circle of Willis Cerebral Angiography Reference Plate',
-            src: '/cases/neuro/circle-of-willis-3d-plate.jpg',
-          },
-          {
-            label: 'Axial Brain',
-            title: 'Axial Basal Ganglia & Suture Anatomy Reference Plate',
-            src: '/cases/neuro/axial-brain-ganglia-plate.jpg',
-          },
-          {
-            label: 'Deep Brain',
-            title: 'Internal Deep Brain Structures Dissection Reference Plate',
-            src: '/cases/neuro/deep-brain-structures-plate.jpg',
-          },
-        ]
+      ? activeType.id === 'Venous-Sinus-CVST'
+        ? [
+            {
+              label: 'Dural Sinuses',
+              title: 'Cerebral Dural Venous Sinuses & Bridging Veins Reference Plate',
+              src: '/cases/neuro/cvst-sinuses-plate.jpg',
+            },
+            {
+              label: 'Clinical CT/MRI',
+              title: studioDef.realCaseTitle,
+              src: studioDef.realCaseImage,
+            },
+            {
+              label: 'Axial Brain',
+              title: 'Axial Basal Ganglia & Suture Anatomy Reference Plate',
+              src: '/cases/neuro/axial-brain-ganglia-plate.jpg',
+            },
+          ]
+        : [
+            {
+              label: 'Clinical CT/MRI',
+              title: isExtraAxialHematoma
+                ? 'Extra-Axial Hematoma — Sagittal MRI & Axial NCCT Correlation'
+                : studioDef.realCaseTitle,
+              src: isExtraAxialHematoma
+                ? '/cases/neuro/intracranial-hemorrhage-ct-mri.jpg'
+                : studioDef.realCaseImage,
+            },
+            {
+              label: 'Circle of Willis',
+              title: '3D Circle of Willis Cerebral Angiography Reference Plate',
+              src: '/cases/neuro/circle-of-willis-3d-plate.jpg',
+            },
+            {
+              label: 'Axial Brain',
+              title: 'Axial Basal Ganglia & Suture Anatomy Reference Plate',
+              src: '/cases/neuro/axial-brain-ganglia-plate.jpg',
+            },
+            {
+              label: 'Deep Brain',
+              title: 'Internal Deep Brain Structures Dissection Reference Plate',
+              src: '/cases/neuro/deep-brain-structures-plate.jpg',
+            },
+          ]
       : studioDef.id === 'headneck-spaces'
         ? [
             {
@@ -1362,6 +1396,11 @@ export function Studio3DWorkspace({
   useEffect(() => {
     setPeeledIds(new Set());
     setHoveredLabel(null);
+    setActivePlateIdx(0);
+    const nextPlate = getAtlasPlateForCase(studioDef.id, activeType.id);
+    if (nextPlate?.hide3DToggle) {
+      setStageMode('plate');
+    }
     const focusDef = getDefaultAnatomicalFocus(studioDef.id, activeType.id);
     if (focusDef) {
       setAnatomicalFocus(focusDef.focus);
@@ -1927,7 +1966,7 @@ export function Studio3DWorkspace({
               className={stageMode === '3d' ? 'is-active' : ''}
               onClick={() => setStageMode('3d')}
             >
-              3D Spin
+              {atlasPlate.toggle3DLabel ?? '3D Spin'}
             </button>
           </div>
         )}

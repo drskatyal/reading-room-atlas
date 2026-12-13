@@ -54,33 +54,6 @@ function sdEllipsoid(
   return (k0 * (k0 - 1)) / Math.max(k1, 1e-6);
 }
 
-function sdTaperedCapsule(
-  px: number,
-  py: number,
-  pz: number,
-  ax: number,
-  ay: number,
-  az: number,
-  bx: number,
-  by: number,
-  bz: number,
-  ra: number,
-  rb: number
-): number {
-  const bax = bx - ax;
-  const bay = by - ay;
-  const baz = bz - az;
-  const pax = px - ax;
-  const pay = py - ay;
-  const paz = pz - az;
-  const denom = Math.max(bax * bax + bay * bay + baz * baz, 1e-8);
-  const h = Math.max(0, Math.min(1, (pax * bax + pay * bay + paz * baz) / denom));
-  const dx = pax - bax * h;
-  const dy = pay - bay * h;
-  const dz = paz - baz * h;
-  return Math.hypot(dx, dy, dz) - (ra + (rb - ra) * h);
-}
-
 function sdfGrad(sdf: SdfFn, x: number, y: number, z: number, eps: number): [number, number, number] {
   const gx = sdf(x + eps, y, z) - sdf(x - eps, y, z);
   const gy = sdf(x, y + eps, z) - sdf(x, y - eps, z);
@@ -1180,23 +1153,79 @@ function getAcommBlebGeo(): THREE.BufferGeometry {
 }
 
 function getBasalCisternSahStarGeo(): THREE.BufferGeometry {
-  return cached('sah-star-v2', () => {
-    // Classic 5-pointed suprasellar pentagram + bilateral Sylvian fissure & interhemispheric blood star
-    const sdf: SdfFn = (x, y, z) => {
-      const suprasellar = sdEllipsoid(x, y, z, 0, -0.12, 0.36, 0.24, 0.095, 0.22);
-      const antInterhem = sdTaperedCapsule(x, y, z, 0, -0.10, 0.44, 0, 0.06, 0.92, 0.075, 0.042);
-      const sylvianR = sdTaperedCapsule(x, y, z, -0.14, -0.10, 0.36, -0.66, 0.06, 0.22, 0.088, 0.048);
-      const sylvianL = sdTaperedCapsule(x, y, z, 0.14, -0.10, 0.36, 0.66, 0.06, 0.22, 0.088, 0.048);
-      const ambientR = sdTaperedCapsule(x, y, z, -0.12, -0.14, 0.22, -0.26, -0.16, -0.24, 0.070, 0.042);
-      const ambientL = sdTaperedCapsule(x, y, z, 0.12, -0.14, 0.22, 0.26, -0.16, -0.24, 0.070, 0.042);
-      let d = smin(suprasellar, antInterhem, 0.06);
-      d = smin(d, sylvianR, 0.06);
-      d = smin(d, sylvianL, 0.06);
-      d = smin(d, ambientR, 0.05);
-      d = smin(d, ambientL, 0.05);
-      return d;
-    };
-    return extractSmoothSdfMesh(sdf, -0.84, 0.84, -0.34, 0.26, -0.40, 1.08, 42, 20, 38);
+  return cached('sah-star-v3', () => {
+    // Ultra-smooth analytical 5-pointed suprasellar pentagram + bilateral Sylvian & ambient cistern star (zero SDF checkerboard artifacts)
+    const center = new THREE.SphereGeometry(1, 28, 20);
+    center.scale(0.24, 0.085, 0.22);
+    center.translate(0, -0.12, 0.36);
+
+    const arms = buildVesselTree([
+      // Anterior interhemispheric fissure arm
+      {
+        points: [
+          [0, -0.12, 0.42],
+          [0, -0.04, 0.66],
+          [0, 0.05, 0.90],
+        ],
+        rStart: 0.072,
+        rEnd: 0.032,
+        tubularSegs: 16,
+        radialSegs: 14,
+      },
+      // Right Sylvian fissure arm
+      {
+        points: [
+          [-0.14, -0.11, 0.36],
+          [-0.40, -0.03, 0.30],
+          [-0.66, 0.06, 0.22],
+        ],
+        rStart: 0.082,
+        rEnd: 0.036,
+        tubularSegs: 16,
+        radialSegs: 14,
+      },
+      // Left Sylvian fissure arm
+      {
+        points: [
+          [0.14, -0.11, 0.36],
+          [0.40, -0.03, 0.30],
+          [0.66, 0.06, 0.22],
+        ],
+        rStart: 0.082,
+        rEnd: 0.036,
+        tubularSegs: 16,
+        radialSegs: 14,
+      },
+      // Right ambient cistern arm
+      {
+        points: [
+          [-0.12, -0.13, 0.24],
+          [-0.20, -0.15, 0.0],
+          [-0.26, -0.16, -0.24],
+        ],
+        rStart: 0.068,
+        rEnd: 0.032,
+        tubularSegs: 14,
+        radialSegs: 14,
+      },
+      // Left ambient cistern arm
+      {
+        points: [
+          [0.12, -0.13, 0.24],
+          [0.20, -0.15, 0.0],
+          [0.26, -0.16, -0.24],
+        ],
+        rStart: 0.068,
+        rEnd: 0.032,
+        tubularSegs: 14,
+        radialSegs: 14,
+      },
+    ]);
+
+    const merged = mergeNonIndexedGeos([center, arms]);
+    center.dispose();
+    arms.dispose();
+    return merged;
   });
 }
 

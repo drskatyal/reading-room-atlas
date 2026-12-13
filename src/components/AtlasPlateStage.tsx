@@ -17,10 +17,21 @@ export function AtlasPlateStage({
 }: AtlasPlateStageProps) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [showPathology, setShowPathology] = useState(true);
-  const hotspots = plate.hotspots;
+  const [useAltView, setUseAltView] = useState(false);
+
+  const activeView = useAltView && plate.altView ? plate.altView : plate;
+  const hotspots = activeView.hotspots;
   const safeIdx = hotspots.length > 0 ? Math.min(selectedIdx, hotspots.length - 1) : 0;
   const active = hotspots[safeIdx] ?? null;
-  const hasVisualOverlay = Boolean((plate.overlays && plate.overlays.length > 0) || plate.vectorArrow);
+  const hasVisualOverlay = Boolean((activeView.overlays && activeView.overlays.length > 0) || activeView.vectorArrow);
+  const hasAltView = Boolean(plate.altView);
+  const hasTopControls = plate.hide3DToggle && (hasVisualOverlay || hasAltView);
+  const label3D = plate.toggle3DLabel ?? '3D Spin';
+
+  const handleSelectView = (nextAlt: boolean) => {
+    setUseAltView(nextAlt);
+    setSelectedIdx(0);
+  };
 
   const goPrev = () => {
     if (hotspots.length === 0) return;
@@ -58,15 +69,41 @@ export function AtlasPlateStage({
   );
 
   return (
-    <div className={`v2-atlas-stage ${plate.hide3DToggle && !hasVisualOverlay ? 'is-no-top-switch' : ''}`}>
-      {/* Quiet Top-Center Pathology | Normal Blink Switch on Pure Atlas Brain Studios */}
-      {!masked && hasVisualOverlay && plate.hide3DToggle && renderCompareSwitch('is-top-center')}
+    <div className={`v2-atlas-stage ${plate.hide3DToggle && !hasTopControls ? 'is-no-top-switch' : ''}`}>
+      {/* Quiet Top-Center Control Rail on Pure Atlas Brain Studios */}
+      {!masked && hasTopControls && (
+        <div className="v2-atlas-top-controls">
+          {plate.altView && (
+            <div className="v2-atlas-compare-switch" role="tablist" aria-label="Anatomical plane">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!useAltView}
+                className={!useAltView ? 'is-active' : ''}
+                onClick={() => handleSelectView(false)}
+              >
+                {plate.altView.primaryLabel}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={useAltView}
+                className={useAltView ? 'is-active' : ''}
+                onClick={() => handleSelectView(true)}
+              >
+                {plate.altView.label}
+              </button>
+            </div>
+          )}
+          {hasVisualOverlay && renderCompareSwitch('')}
+        </div>
+      )}
 
       <div className="v2-atlas-canvas-wrap">
         <div className="v2-atlas-frame">
           <img
-            src={plate.src}
-            alt={plate.title}
+            src={activeView.src}
+            alt={activeView.title}
             className="v2-atlas-img"
             draggable={false}
           />
@@ -92,7 +129,7 @@ export function AtlasPlateStage({
                 </marker>
               </defs>
 
-              {plate.overlays?.map((ov, i) => {
+              {activeView.overlays?.map((ov, i) => {
                 if (ov.kind === 'path') {
                   return (
                     <path
@@ -141,12 +178,12 @@ export function AtlasPlateStage({
                 );
               })}
 
-              {plate.vectorArrow && (
+              {activeView.vectorArrow && (
                 <line
-                  x1={plate.vectorArrow.x1}
-                  y1={plate.vectorArrow.y1}
-                  x2={plate.vectorArrow.x2}
-                  y2={plate.vectorArrow.y2}
+                  x1={activeView.vectorArrow.x1}
+                  y1={activeView.vectorArrow.y1}
+                  x2={activeView.vectorArrow.x2}
+                  y2={activeView.vectorArrow.y2}
                   stroke="#f2c45a"
                   strokeWidth="0.7"
                   strokeDasharray="1.8 1.1"
@@ -185,7 +222,7 @@ export function AtlasPlateStage({
             <button
               type="button"
               className="v2-atlas-expand-btn"
-              onClick={() => onExpandPlate(plate.src, plate.title)}
+              onClick={() => onExpandPlate(activeView.src, activeView.title)}
               title="Expand plate full screen"
               aria-label="Expand atlas plate"
             >
@@ -202,7 +239,7 @@ export function AtlasPlateStage({
           <p className="v2-atlas-card-summary">
             {plate.hide3DToggle
               ? 'Inspect the anatomical plate above and answer in the quiz panel.'
-              : 'Inspect the anatomical plate above or switch to 3D Spin to answer in the quiz panel.'}
+              : `Inspect the anatomical plate above or switch to ${label3D} to answer in the quiz panel.`}
           </p>
         </div>
       ) : active ? (
@@ -245,10 +282,10 @@ export function AtlasPlateStage({
                   type="button"
                   className="v2-atlas-3d-cta"
                   onClick={onSwitchTo3D}
-                  title="Switch to interactive 3D model"
+                  title={`Switch to interactive ${label3D} model`}
                 >
                   <Box size={13} />
-                  <span>3D Spin</span>
+                  <span>{label3D}</span>
                 </button>
               )}
             </div>
